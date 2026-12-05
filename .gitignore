@@ -1,0 +1,5 @@
+dist/
+dev/
+build-cache/
+*.syso
+cmd/setup/payload.zip

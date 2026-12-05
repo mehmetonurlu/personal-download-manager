@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Hızlı İndir</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="logo.svg" alt="">
+      <div><b>Hızlı İndir</b><small id="brandSub">İndirme yöneticisi</small></div>
+    </div>
+    <button class="btn primary" id="bAdd" title="Bağlantı ekle (Ctrl+N)"></button>
+    <div class="tb-sep"></div>
+    <button class="btn" id="bResume" title="Devam ettir"></button>
+    <button class="btn" id="bPause" title="Duraklat"></button>
+    <button class="btn" id="bPauseAll" title="Tümünü duraklat"></button>
+    <button class="btn ghost-danger" id="bDelete" title="Sil (Delete)"></button>
+    <button class="btn" id="bFolder" title="Klasörü aç"></button>
+    <div class="spacer"></div>
+    <label class="search"><span id="iSearch"></span><input id="q" placeholder="İndirmelerde ara…" spellcheck="false"></label>
+    <button class="btn icon" id="bPrefs" title="Tercihler"></button>
+  </header>
+
+  <div class="main">
+    <nav class="sidebar" id="sidebar"></nav>
+    <section class="content">
+      <div id="banner"></div>
+      <div class="list-head">
+        <div>Dosya adı</div><div class="r">Boyut</div><div>Durum</div><div class="r">Hız</div><div class="r">Kalan</div><div class="r">Eklenme</div>
+      </div>
+      <div class="list" id="list"></div>
+      <div class="details hidden" id="details"></div>
+    </section>
+  </div>
+
+  <footer class="statusbar" id="statusbar"></footer>
+</div>
+<div class="toasts" id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>

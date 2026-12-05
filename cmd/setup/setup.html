@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 13.5px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: #0d1016; color: #e8ebf2; overflow: hidden; user-select: none; display: grid; grid-template-columns: 250px 1fr; }
+  aside { background: linear-gradient(160deg, #1d4ed8 0%, #0e7490 100%); padding: 34px 26px; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  aside::after { content: ""; position: absolute; width: 340px; height: 340px; border-radius: 50%; background: rgba(255,255,255,.07); right: -170px; bottom: -120px; }
+  aside svg.logo { width: 62px; height: 62px; filter: drop-shadow(0 8px 20px rgba(0,0,0,.25)); }
+  aside h1 { font-size: 22px; margin: 16px 0 4px; }
+  aside p { margin: 0; opacity: .8; font-size: 12.5px; }
+  .steps { margin-top: 34px; display: flex; flex-direction: column; gap: 14px; position: relative; z-index: 1; }
+  .st { display: flex; align-items: center; gap: 10px; opacity: .55; font-weight: 600; }
+  .st i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); display: grid; place-items: center; font-style: normal; font-size: 11.5px; }
+  .st.on { opacity: 1; } .st.on i { background: #fff; color: #1d4ed8; border-color: #fff; }
+  .st.done { opacity: .9; } .st.done i { background: rgba(255,255,255,.25); }
+  aside .ver { margin-top: auto; font-size: 11.5px; opacity: .7; position: relative; z-index: 1; }
+  main { display: flex; flex-direction: column; padding: 34px 34px 24px; min-width: 0; }
+  h2 { margin: 0 0 6px; font-size: 21px; }
+  .sub { color: #8c95a8; margin: 0 0 22px; }
+  .page { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .page.on { display: flex; animation: in .2s ease; }
+  @keyframes in { from { opacity: 0; transform: translateX(8px); } }
+  .feat { display: grid; gap: 10px; }
+  .feat > div { display: flex; gap: 12px; align-items: flex-start; padding: 11px 13px; border-radius: 11px; background: #141821; border: 1px solid #262d3b; }
+  .feat b { display: block; }
+  .feat span { color: #8c95a8; font-size: 12.5px; }
+  .feat svg { width: 20px; height: 20px; flex: none; stroke: #60a5fa; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
+  .lbl { font-size: 12px; color: #8c95a8; font-weight: 600; margin: 0 0 6px; }
+  .path { display: flex; gap: 8px; margin-bottom: 18px; }
+  .path div { flex: 1; height: 38px; display: flex; align-items: center; padding: 0 12px; border-radius: 9px; background: #141821; border: 1px solid #313949; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; user-select: text; }
+  .chk { display: flex; gap: 11px; align-items: flex-start; padding: 11px 0; border-bottom: 1px solid #1f2532; cursor: pointer; }
+  .chk:last-child { border-bottom: 0; }
+  .chk input { width: 17px; height: 17px; accent-color: #3b82f6; margin-top: 2px; }
+  .chk b { display: block; font-weight: 600; }
+  .chk span { color: #8c95a8; font-size: 12.3px; }
+  .foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid #1f2532; margin-top: auto; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 1px solid transparent; height: 38px; padding: 0 18px; border-radius: 9px; background: transparent; }
+  .pri { background: linear-gradient(135deg, #3b82f6, #06b6d4); color: #fff; font-weight: 600; box-shadow: 0 6px 18px rgba(37,132,240,.28); }
+  .pri:hover { filter: brightness(1.08); }
+  .out { border-color: #313949; background: #141821; }
+  .out:hover { background: #1f2532; }
+  button:disabled { opacity: .4; cursor: default; filter: none; }
+  .prog { margin-top: 18px; }
+  .bar { height: 10px; border-radius: 10px; background: #262d3b; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(135deg, #3b82f6, #06b6d4); border-radius: 10px; transition: width .3s; }
+  .ptxt { display: flex; justify-content: space-between; margin-top: 8px; color: #8c95a8; font-size: 12.5px; }
+  .log { margin-top: 18px; display: flex; flex-direction: column; gap: 7px; }
+  .log div { display: flex; gap: 9px; align-items: center; color: #8c95a8; }
+  .log div.ok { color: #e8ebf2; }
+  .log div.ok::before { content: "✓"; color: #22c55e; font-weight: 700; width: 14px; }
+  .log div.run::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #313949; border-top-color: #3b82f6; animation: r .7s linear infinite; margin: 0 1px; }
+  .log div.warn { color: #fbbf24; }
+  .log div.warn::before { content: "!"; font-weight: 800; width: 14px; text-align: center; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .fin { text-align: center; padding-top: 18px; }
+  .fin .big { width: 74px; height: 74px; border-radius: 50%; background: rgba(34,197,94,.14); display: grid; place-items: center; margin: 0 auto 16px; }
+  .fin .big svg { width: 38px; height: 38px; stroke: #22c55e; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tip { text-align: left; margin-top: 18px; padding: 12px 14px; border-radius: 11px; background: #141821; border: 1px solid #262d3b; color: #8c95a8; font-size: 12.5px; }
+  .tip b { color: #e8ebf2; }
+  .err { color: #f87171; margin-top: 14px; user-select: text; }
+</style>
+</head>
+<body>
+<aside>
+  <svg class="logo" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="16" fill="#fff" fill-opacity=".16"/><g stroke="#fff" stroke-linecap="round" stroke-width="3.6" opacity=".75"><path d="M10.5 19h12"/><path d="M13.5 26.5h10"/><path d="M17 34h5"/></g><path d="M31.5 11.5h9v21h8.3L36 46.5 23.2 32.5h8.3z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><rect x="20" y="50" width="32" height="5.2" rx="2.6" fill="#fff"/></svg>
+  <h1>Hızlı İndir</h1>
+  <p>Videolar ve dosyalar için<br>hızlı indirme yöneticisi</p>
+  <div class="steps">
+    <div class="st on" data-s="0"><i>1</i>Hoş geldin</div>
+    <div class="st" data-s="1"><i>2</i>Ayarlar</div>
+    <div class="st" data-s="2"><i>3</i>Kurulum</div>
+    <div class="st" data-s="3"><i>4</i>Bitti</div>
+  </div>
+  <div class="ver" id="ver"></div>
+</aside>
+<main>
+  <section class="page on" data-p="0">
+    <h2 id="wTitle">Kuruluma hoş geldin</h2>
+    <p class="sub" id="wSub">Birkaç adımda Hızlı İndir'i bilgisayarına kuracağız.</p>
+    <div class="feat">
+      <div><svg viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg><div><b>Çok bağlantılı hızlı indirme</b><span>Dosyalar IDM gibi parçalara bölünüp aynı anda iner.</span></div></div>
+      <div><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></svg><div><b>1000'den fazla siteden video</b><span>YouTube, Instagram, TikTok, X, Facebook… 4K'ya kadar ya da MP3 olarak.</span></div></div>
+      <div><svg viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h4v4h-1.5a2 2 0 1 0 0 4H18v4h-4v-1.5a2 2 0 1 0-4 0V18H6v-4h1.5a2 2 0 1 0 0-4H6V6h4z"/></svg><div><b>Tarayıcı eklentisi</b><span>Chrome, Edge, Brave, Opera, Vivaldi'de videoların üstüne İndir düğmesi.</span></div></div>
+    </div>
+    <div class="foot"><button class="out" onclick="cancelSetup()">İptal</button><button class="pri" onclick="go(1)">İleri</button></div>
+  </section>
+
+  <section class="page" data-p="1">
+    <h2>Kurulum ayarları</h2>
+    <p class="sub">Yönetici izni gerekmez; program yalnızca senin kullanıcı hesabına kurulur.</p>
+    <div class="lbl">Kurulum klasörü</div>
+    <div class="path"><div id="dir"></div><button class="out" onclick="pick()">Değiştir</button></div>
+    <label class="chk"><input type="checkbox" id="oDesk" checked><div><b>Masaüstüne kısayol oluştur</b></div></label>
+    <label class="chk"><input type="checkbox" id="oAuto" checked><div><b>Windows açılışında arka planda başlat</b><span>Eklentiden gelen videoları anında yakalar. Sonradan Tercihler'den kapatabilirsin.</span></div></label>
+    <label class="chk"><input type="checkbox" id="oComp" checked><div><b>Ek bileşenleri şimdi indir (~135 MB)</b><span>FFmpeg ve Deno: YouTube'da tüm kaliteler ve MP3 dönüştürme için gerekli. İşaretlemezsen program ilk açılışta indirir.</span></div></label>
+    <div class="foot"><button class="out" onclick="go(0)">Geri</button><button class="pri" id="bInstall" onclick="startInstall()">Kur</button></div>
+  </section>
+
+  <section class="page" data-p="2">
+    <h2>Kuruluyor…</h2>
+    <p class="sub">Bu birkaç dakika sürebilir, internet hızına bağlı.</p>
+    <div class="prog"><div class="bar"><i id="bar"></i></div><div class="ptxt"><span id="ptxt">Hazırlanıyor…</span><span id="ppct">0%</span></div></div>
+    <div class="log" id="log"></div>
+    <div class="err" id="err"></div>
+    <div class="foot"><button class="out" id="bClose2" onclick="closeSetup()" style="display:none">Kapat</button></div>
+  </section>
+
+  <section class="page" data-p="3">
+    <div class="fin">
+      <div class="big"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
+      <h2>Hızlı İndir hazır!</h2>
+      <p class="sub" style="margin:0">Programı Başlat menüsünden ya da masaüstündeki simgeden açabilirsin.</p>
+      <div class="tip"><b>Sonraki adım:</b> Programda <b>Tercihler → Tarayıcı eklentileri</b>'ne gir ve kullandığın tarayıcının yanındaki <b>Eklentiyi kur</b>'a bas. Videoların üstünde İndir düğmesi çıkacak.</div>
+      <div class="tip" id="warnTip" style="display:none"></div>
+    </div>
+    <label class="chk" style="justify-content:center;border:0;margin-top:8px"><input type="checkbox" id="oLaunch" checked><div><b>Hızlı İndir'i şimdi başlat</b></div></label>
+    <div class="foot"><button class="pri" onclick="finish()">Bitir</button></div>
+  </section>
+</main>
+<script>
+  let info = {};
+  let dir = '';
+  const $ = (id) => document.getElementById(id);
+  function go(n) {
+    document.querySelectorAll('.page').forEach((p) => p.classList.toggle('on', +p.dataset.p === n));
+    document.querySelectorAll('.st').forEach((s) => { const i = +s.dataset.s; s.classList.toggle('on', i === n); s.classList.toggle('done', i < n); });
+  }
+  async function init() {
+    info = await window.setupInfo();
+    dir = info.dir;
+    $('dir').textContent = dir;
+    $('ver').textContent = 'Sürüm ' + info.version;
+    if (info.existing) {
+      $('wTitle').textContent = 'Hızlı İndir güncellenecek';
+      $('wSub').textContent = 'Bilgisayarında zaten kurulu. Ayarların ve indirme listen korunur.';
+      $('bInstall').textContent = 'Güncelle';
+      $('oComp').closest('label').querySelector('b').textContent = 'Eksik bileşenleri şimdi indir';
+    }
+  }
+  function pick() { window.pickDir(dir); }
+  function onPicked(p) { if (p) { dir = p; $('dir').textContent = dir; } }
+  function startInstall() {
+    go(2);
+    window.install({ dir, desktop: $('oDesk').checked, autostart: $('oAuto').checked, components: $('oComp').checked });
+  }
+  // called from Go
+  function setProgress(pct, text) { $('bar').style.width = pct + '%'; $('ppct').textContent = Math.round(pct) + '%'; if (text) $('ptxt').textContent = text; }
+  function logStep(id, text, state) {
+    let el = document.getElementById('l_' + id);
+    if (!el) { el = document.createElement('div'); el.id = 'l_' + id; $('log').appendChild(el); }
+    el.className = state; el.textContent = text;
+  }
+  function installDone(warn) {
+    if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = '<b>Not:</b> ' + warn; }
+    setTimeout(() => go(3), 500);
+  }
+  function installFailed(msg) {
+    $('err').textContent = 'Kurulum tamamlanamadı: ' + msg;
+    $('bClose2').style.display = '';
+  }
+  function finish() { window.finishSetup($('oLaunch').checked); }
+  function cancelSetup() { window.finishSetup(false); }
+  function closeSetup() { window.finishSetup(false); }
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('keydown', (e) => { if (e.key === 'F5' || (e.ctrlKey && /^[rpf]$/i.test(e.key))) e.preventDefault(); });
+  init();
+</script>
+</body>
+</html>
