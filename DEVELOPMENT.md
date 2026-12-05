@@ -239,7 +239,7 @@ API calls an hour per IP; PDM sends `If-None-Match`, so unchanged answers don't 
 
 ## Release notes
 
-### Next version (not released yet)
+### 1.2.1
 - **License:** PDM moved from MIT to **GPL-3.0** with additional terms (see `NOTICE.md`): forks
   must keep the author credit, must be marked as modified and must use another name and logo.
   The About window and the exe's file properties show the copyright and the license.
