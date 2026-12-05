@@ -20,7 +20,7 @@ func TestTwoPhaseYouTube(t *testing.T) {
 HZSZ|[100000000, 20000000]|[null, null]|NA|NA
 [download] Destination: C:\Users\x\Downloads\Video.f137.mp4
 HZ|downloading|50000000|100000000|NA|5000000|10|NA|NA`)
-	if d.PhaseIndex != 1 || d.PhaseCount != 2 || d.Phase != "Görüntü indiriliyor" {
+	if d.PhaseIndex != 1 || d.PhaseCount != 2 || d.Phase != "Downloading video" {
 		t.Fatalf("phase: %d/%d %q", d.PhaseIndex, d.PhaseCount, d.Phase)
 	}
 	if d.Total != 120000000 || d.Downloaded != 50000000 {
@@ -33,7 +33,7 @@ HZ|downloading|10000000|20000000|NA|2000000|5|NA|NA`
 	for _, l := range strings.Split(feed2, "\n") {
 		p.handleLine(d, l)
 	}
-	if d.Phase != "Ses indiriliyor" || d.Downloaded != 110000000 {
+	if d.Phase != "Downloading audio" || d.Downloaded != 110000000 {
 		t.Fatalf("phase2 %q %d", d.Phase, d.Downloaded)
 	}
 	if int(d.Progress) != 91 {
@@ -74,17 +74,17 @@ HZ|downloading|500|1000|NA|100|5|NA|NA`)
 func TestErrors(t *testing.T) {
 	d := &Download{}
 	feed(t, d, "ERROR: [youtube] abc: Private video. Sign in if you've been granted access")
-	if !strings.Contains(d.Error, "gizli") {
+	if !strings.Contains(d.Error, "private") {
 		t.Fatal(d.Error)
 	}
 }
 
 func TestProtocolURL(t *testing.T) {
-	r, ok := ParseProtocolURL("hizliindir://add?url=https%3A%2F%2Fyoutu.be%2Fx&title=Deneme")
-	if !ok || r.PageURL != "https://youtu.be/x" || r.Title != "Deneme" {
+	r, ok := ParseProtocolURL("pdm://add?url=https%3A%2F%2Fyoutu.be%2Fx&title=Test")
+	if !ok || r.PageURL != "https://youtu.be/x" || r.Title != "Test" {
 		t.Fatalf("%+v %v", r, ok)
 	}
-	if _, ok := ParseProtocolURL("hizliindir://open"); ok {
+	if _, ok := ParseProtocolURL("pdm://open"); ok {
 		t.Fatal("open should not be a download")
 	}
 }
@@ -114,7 +114,7 @@ func TestSubtitlesDoNotBreakPhases(t *testing.T) {
 HZ|downloading|5|10|NA|1|1|NA|NA
 [download] Destination: C:\x\Video.f137.mp4
 HZ|downloading|50|100|NA|5|10|NA|NA`)
-	if d.PhaseIndex != 1 || d.Phase != "Görüntü indiriliyor" {
+	if d.PhaseIndex != 1 || d.Phase != "Downloading video" {
 		t.Fatalf("phase: %d %q", d.PhaseIndex, d.Phase)
 	}
 	if d.Total != 120 || d.Downloaded != 50 {

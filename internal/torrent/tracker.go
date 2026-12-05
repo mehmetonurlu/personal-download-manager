@@ -67,7 +67,7 @@ func announceHTTP(ctx context.Context, u *url.URL, r announceReq) (*announceResp
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "HizliIndir/1.0")
+	req.Header.Set("User-Agent", "PDM/1.0")
 	resp, err := trackerHTTP.Do(req)
 	if err != nil {
 		return nil, err
@@ -79,11 +79,11 @@ func announceHTTP(ctx context.Context, u *url.URL, r announceReq) (*announceResp
 	}
 	v, err := bdecode(body)
 	if err != nil {
-		return nil, fmt.Errorf("tracker yanıtı okunamadı (HTTP %d)", resp.StatusCode)
+		return nil, fmt.Errorf("could not read the tracker response (HTTP %d)", resp.StatusCode)
 	}
 	d, ok := v.(map[string]interface{})
 	if !ok {
-		return nil, errors.New("tracker yanıtı okunamadı")
+		return nil, errors.New("could not read the tracker response")
 	}
 	if f := dstr(d, "failure reason"); f != "" {
 		return nil, errors.New("tracker: " + f)
@@ -184,7 +184,7 @@ func announceUDP(ctx context.Context, u *url.URL, r announceReq) (*announceResp,
 				return append([]byte(nil), buf[:n]...), nil
 			}
 		}
-		return nil, errors.New("udp tracker yanıt vermedi")
+		return nil, errors.New("the udp tracker did not answer")
 	}
 	// connect
 	t := tid()
@@ -197,7 +197,7 @@ func announceUDP(ctx context.Context, u *url.URL, r announceReq) (*announceResp,
 		return nil, err
 	}
 	if len(resp) < 16 {
-		return nil, errors.New("udp tracker yanıtı kısa")
+		return nil, errors.New("the udp tracker response is too short")
 	}
 	connID := binary.BigEndian.Uint64(resp[8:])
 	// announce
@@ -230,7 +230,7 @@ func announceUDP(ctx context.Context, u *url.URL, r announceReq) (*announceResp,
 		return nil, err
 	}
 	if len(resp) < 20 {
-		return nil, errors.New("udp tracker yanıtı kısa")
+		return nil, errors.New("the udp tracker response is too short")
 	}
 	out := &announceResp{Interval: time.Duration(binary.BigEndian.Uint32(resp[8:])) * time.Second}
 	size := 6

@@ -1,12 +1,12 @@
-﻿# Hızlı İndir — Windows derleme betiği
-#   build.bat          -> dist\HizliIndir-Kurulum.exe (kurulum sihirbazı)
-#   build.bat -Run     -> programı dev\ klasörüne derleyip konsollu çalıştırır (hata ayıklama)
+﻿# Personal Download Manager (PDM) — Windows build script
+#   build.bat          -> dist\PDM-Setup.exe (the installer)
+#   build.bat -Run     -> builds the app into dev\ and runs it with a console (for debugging)
 param([switch]$Run)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
-    Write-Host 'Go bulunamadı. https://go.dev/dl/ adresinden kurup yeni bir terminal aç.' -ForegroundColor Red
+    Write-Host 'Go was not found. Install it from https://go.dev/dl/ and open a new terminal.' -ForegroundColor Red
     exit 1
 }
 $env:CGO_ENABLED = '0'
@@ -18,13 +18,13 @@ $env:GOSUMDB = 'off'
 
 function Go-Run {
     & go @args
-    if ($LASTEXITCODE -ne 0) { throw "go $($args -join ' ') başarısız oldu" }
+    if ($LASTEXITCODE -ne 0) { throw "go $($args -join ' ') failed" }
 }
 
 $ver = [regex]::Match((Get-Content internal\core\types.go -Raw -Encoding UTF8), 'AppVersion = "([^"]+)"').Groups[1].Value
-Write-Host "== Hızlı İndir $ver" -ForegroundColor Cyan
+Write-Host "== PDM $ver" -ForegroundColor Cyan
 
-# --- araçlar (bir kez indirilir; yt-dlp 3 günde bir yenilenir) ---
+# --- tools (downloaded once; yt-dlp is refreshed every 3 days) ---
 $cache = Join-Path $PSScriptRoot 'build-cache'
 New-Item -ItemType Directory -Force $cache | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -36,7 +36,7 @@ function Get-Tool($url, $name, $maxDays = 0) {
         Remove-Item $p -Force
     }
     if (-not (Test-Path $p)) {
-        Write-Host "   indiriliyor: $name"
+        Write-Host "   downloading: $name"
         Invoke-WebRequest $url -OutFile $p -UseBasicParsing
     }
     return $p
@@ -51,34 +51,34 @@ if (-not (Test-Path $aria)) {
     Remove-Item $x -Recurse -Force
 }
 
-# --- simge + sürüm bilgisi ---
-Write-Host '== Kaynaklar'
-Go-Run run ./cmd/mkres -o cmd/app/rsrc_windows_amd64.syso -ico assets/app.ico -desc 'Hızlı İndir' -name App -ver $ver -orig HizliIndir.exe
-Go-Run run ./cmd/mkres -o cmd/setup/rsrc_windows_amd64.syso -ico assets/app.ico -desc 'Hızlı İndir Kurulum' -name Setup -ver $ver -orig HizliIndir-Kurulum.exe
+# --- icon + version information ---
+Write-Host '== Resources'
+Go-Run run ./cmd/mkres -o cmd/app/rsrc_windows_amd64.syso -ico assets/app.ico -desc 'Personal Download Manager' -name App -ver $ver -orig PDM.exe
+Go-Run run ./cmd/mkres -o cmd/setup/rsrc_windows_amd64.syso -ico assets/app.ico -desc 'Personal Download Manager Setup' -name Setup -ver $ver -orig PDM-Setup.exe
 
 if ($Run) {
-    # Konsollu derleme: log.Print çıktıları terminalde görünür.
-    Write-Host '== Geliştirme sürümü (dev\HizliIndir.exe)'
+    # console build: log.Print output shows in the terminal
+    Write-Host '== Development build (dev\PDM.exe)'
     New-Item -ItemType Directory -Force dev\tools | Out-Null
-    Go-Run build -o dev/HizliIndir.exe ./cmd/app
+    Go-Run build -o dev/PDM.exe ./cmd/app
     if (-not (Test-Path dev\tools\yt-dlp.exe)) { Copy-Item $ytdlp dev\tools\yt-dlp.exe }
     if (-not (Test-Path dev\tools\aria2c.exe)) { Copy-Item $aria dev\tools\aria2c.exe }
-    Write-Host 'Çalıştırılıyor... (kurulu Hızlı İndir açıksa önce tepsiden Çıkış yap)' -ForegroundColor Yellow
-    & .\dev\HizliIndir.exe
+    Write-Host 'Running... (if the installed PDM is open, exit it from the tray first)' -ForegroundColor Yellow
+    & .\dev\PDM.exe
     exit 0
 }
 
-# --- program + kurulum ---
-Write-Host '== Program'
+# --- app + installer ---
+Write-Host '== App'
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 New-Item -ItemType Directory -Force dist\payload\tools | Out-Null
-Go-Run build -trimpath -ldflags '-H windowsgui -s -w' -o dist/payload/HizliIndir.exe ./cmd/app
+Go-Run build -trimpath -ldflags '-H windowsgui -s -w' -o dist/payload/PDM.exe ./cmd/app
 Copy-Item $ytdlp dist\payload\tools\yt-dlp.exe
 Copy-Item $aria dist\payload\tools\aria2c.exe
 
-Write-Host '== Kurulum'
+Write-Host '== Installer'
 Go-Run run ./cmd/mkpayload dist/payload cmd/setup/payload.zip
-Go-Run build -trimpath -ldflags '-H windowsgui -s -w' -o dist/HizliIndir-Kurulum.exe ./cmd/setup
+Go-Run build -trimpath -ldflags '-H windowsgui -s -w' -o dist/PDM-Setup.exe ./cmd/setup
 Remove-Item dist\payload -Recurse -Force
 Write-Host ''
-Write-Host 'Hazır: dist\HizliIndir-Kurulum.exe' -ForegroundColor Green
+Write-Host 'Ready: dist\PDM-Setup.exe' -ForegroundColor Green

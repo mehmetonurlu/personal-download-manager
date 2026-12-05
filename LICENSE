@@ -22,6 +22,6 @@ SOFTWARE.
 
 ---
 
-This license covers the Hızlı İndir source code only. The libraries in
+This license covers the PDM source code only. The libraries in
 third_party/ and the external tools the program downloads or bundles keep their
 own licenses; see THIRD_PARTY.md.

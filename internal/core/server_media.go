@@ -26,12 +26,12 @@ func (s *Server) hTorrentUpload(w http.ResponseWriter, r *http.Request) {
 		Data string `json:"data"` // base64
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, errors.New("dosya okunamadı"))
+		writeErr(w, errors.New("the file could not be read"))
 		return
 	}
 	b, err := decodeBase64(req.Data)
 	if err != nil {
-		writeErr(w, errors.New("dosya okunamadı"))
+		writeErr(w, errors.New("the file could not be read"))
 		return
 	}
 	a, err := s.M.AnalyzeTorrentBytes(b)
@@ -205,9 +205,9 @@ type PlayTrack struct {
 var friendlyVideo = map[string]bool{"h264": true, "vp8": true, "vp9": true, "av1": true}
 var friendlyAudio = map[string]bool{"aac": true, "mp3": true, "opus": true, "vorbis": true, "flac": true}
 
-var langNames = map[string]string{"tur": "Türkçe", "tr": "Türkçe", "eng": "İngilizce", "en": "İngilizce", "ger": "Almanca", "deu": "Almanca",
-	"fre": "Fransızca", "fra": "Fransızca", "spa": "İspanyolca", "ita": "İtalyanca", "jpn": "Japonca", "kor": "Korece",
-	"rus": "Rusça", "ara": "Arapça", "por": "Portekizce", "chi": "Çince", "zho": "Çince", "hin": "Hintçe"}
+var langNames = map[string]string{"tur": "Turkish", "tr": "Turkish", "eng": "English", "en": "English", "ger": "German", "deu": "German",
+	"fre": "French", "fra": "French", "spa": "Spanish", "ita": "Italian", "jpn": "Japanese", "kor": "Korean",
+	"rus": "Russian", "ara": "Arabic", "por": "Portuguese", "chi": "Chinese", "zho": "Chinese", "hin": "Hindi"}
 
 func (s *Server) hProbe(w http.ResponseWriter, r *http.Request) {
 	id, file, ok := mediaPath(r.URL.Path, "/api/probe/")
@@ -230,7 +230,7 @@ func (s *Server) hProbe(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(path.Ext(name))
 	if !fileExists(ffprobe) {
 		// no FFmpeg: try the browser, it may manage
-		info.Note = "FFmpeg kurulu değil; bazı videolar oynatılamayabilir. Tercihler > Bileşenler'den kur."
+		info.Note = "FFmpeg is not installed; some videos may not play. Install it in Preferences > Components."
 		writeJSON(w, info)
 		return
 	}
@@ -239,15 +239,15 @@ func (s *Server) hProbe(w http.ResponseWriter, r *http.Request) {
 	out, err := execCommand(ctx, ffprobe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", src).Output()
 	if err != nil {
 		if ctx.Err() != nil {
-			writeErr(w, errors.New("Videonun ilk parçaları gelmedi. Eş sayısı az olabilir, biraz sonra tekrar dene."))
+			writeErr(w, errors.New("The first parts of the video have not arrived. There may be few peers; try again a little later."))
 		} else {
-			writeErr(w, errors.New("Video okunamadı; dosya bozuk ya da desteklenmeyen bir biçimde olabilir."))
+			writeErr(w, errors.New("The video could not be read; the file may be damaged or in an unsupported format."))
 		}
 		return
 	}
 	var p probeOut
 	if json.Unmarshal(out, &p) != nil {
-		writeErr(w, errors.New("Video bilgisi okunamadı."))
+		writeErr(w, errors.New("The video information could not be read."))
 		return
 	}
 	info.Duration, _ = strconv.ParseFloat(p.Format.Duration, 64)
@@ -279,7 +279,7 @@ func (s *Server) hProbe(w http.ResponseWriter, r *http.Request) {
 		info.Subs = append(info.Subs, PlayTrack{Index: f.Index, Label: subLabel(f.Path)})
 	}
 	if v == nil {
-		writeErr(w, errors.New("Bu dosyada görüntü yok."))
+		writeErr(w, errors.New("This file has no video."))
 		return
 	}
 	info.Video, info.Width, info.Height = v.CodecName, v.Width, v.Height
@@ -320,12 +320,12 @@ func subLabel(p string) string {
 	b := strings.ToLower(path.Base(p))
 	for _, k := range []string{"tur", "turkish", "türkçe", ".tr."} {
 		if strings.Contains(b, k) {
-			return "Türkçe — " + path.Base(p)
+			return "Turkish — " + path.Base(p)
 		}
 	}
 	for _, k := range []string{"eng", "english", ".en."} {
 		if strings.Contains(b, k) {
-			return "İngilizce — " + path.Base(p)
+			return "English — " + path.Base(p)
 		}
 	}
 	return path.Base(p)
@@ -341,7 +341,7 @@ func (s *Server) hPlay(w http.ResponseWriter, r *http.Request) {
 	}
 	ff := s.M.comps.Tools().FFmpeg()
 	if !fileExists(ff) {
-		http.Error(w, "FFmpeg kurulu değil", http.StatusServiceUnavailable)
+		http.Error(w, "FFmpeg is not installed", http.StatusServiceUnavailable)
 		return
 	}
 	q := r.URL.Query()
@@ -426,7 +426,7 @@ func (s *Server) hSubs(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closer()
 	if size > 8<<20 {
-		http.Error(w, "altyazı çok büyük", http.StatusBadRequest)
+		http.Error(w, "subtitle file too large", http.StatusBadRequest)
 		return
 	}
 	b, err := io.ReadAll(io.LimitReader(rs, 8<<20))

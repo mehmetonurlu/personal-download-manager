@@ -86,7 +86,7 @@ func TestBrokenDownloadsFileIsKept(t *testing.T) {
 	}
 	m := NewManager(dir, Tools{Dir: dir}, filepath.Join(dir, "dl"), nil)
 	m.Save(true)
-	baks, _ := filepath.Glob(filepath.Join(dir, "downloads.json.bozuk-*.bak"))
+	baks, _ := filepath.Glob(filepath.Join(dir, "downloads.json.broken-*.bak"))
 	if len(baks) != 1 {
 		t.Fatalf("want one backup, got %v", baks)
 	}
@@ -112,7 +112,7 @@ func TestConcurrentAddSameLink(t *testing.T) {
 	}
 }
 
-// hizliindir:// links (any web page can open one) always show the dialog, even with "Hızlı ekle";
+// pdm:// links (any web page can open one) always show the dialog, even with "Quick add";
 // our own extension (with the key) still adds right away.
 func TestProtocolLinkNeverQuickAdds(t *testing.T) {
 	m, _ := newPlainManager(t)
@@ -121,7 +121,7 @@ func TestProtocolLinkNeverQuickAdds(t *testing.T) {
 	m.UpdateSettings(st)
 	s := &Server{M: m}
 
-	s.HandleArgs([]string{"hizliindir://add?url=" + "https%3A%2F%2Fexample.com%2Fwatch%3Fv%3D1"})
+	s.HandleArgs([]string{"pdm://add?url=" + "https%3A%2F%2Fexample.com%2Fwatch%3Fv%3D1"})
 	if n := len(m.List()); n != 0 {
 		t.Fatalf("protocol link added %d downloads without asking", n)
 	}

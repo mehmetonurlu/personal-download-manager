@@ -55,24 +55,24 @@ type compSpec struct {
 
 var compSpecs = []compSpec{
 	{
-		id: "ytdlp", name: "yt-dlp", desc: "Video çözümleme ve indirme motoru (1000+ site)", size: "~23 MB",
+		id: "ytdlp", name: "yt-dlp", desc: "Video extraction and download engine (1000+ sites)", size: "~23 MB",
 		winURL:   "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
 		linuxURL: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
 		path:     Tools.YtDlp, versionArgs: []string{"--version"},
 	},
 	{
-		id: "aria2", name: "aria2", desc: "Çok bağlantılı hızlandırıcı (IDM'in yöntemi)", size: "~2.5 MB",
+		id: "aria2", name: "aria2", desc: "Multi-connection accelerator (fallback for files, used for videos)", size: "~2.5 MB",
 		winURL:   "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
 		linuxURL: "https://github.com/abcfy2/aria2-static-build/releases/latest/download/aria2-x86_64-linux-musl_static.zip",
 		path:     Tools.Aria2, versionArgs: []string{"--version"},
 	},
 	{
-		id: "ffmpeg", name: "FFmpeg", desc: "Görüntü + sesi birleştirme, MP3'e dönüştürme", size: "~90 MB",
+		id: "ffmpeg", name: "FFmpeg", desc: "Merges video + audio, converts to MP3", size: "~90 MB",
 		winURL: "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip",
 		path:   Tools.FFmpeg, versionArgs: []string{"-version"},
 	},
 	{
-		id: "deno", name: "Deno", desc: "YouTube'un tüm kalitelerini açmak için gerekli", size: "~43 MB",
+		id: "deno", name: "Deno", desc: "Needed to unlock every YouTube quality", size: "~43 MB",
 		winURL: "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
 		path:   Tools.Deno, versionArgs: []string{"--version"},
 	},
@@ -214,7 +214,7 @@ func (c *Components) setBusy(id string, busy bool, pct float64, msg, errMsg stri
 func (c *Components) Install(id string) error {
 	s := c.spec(id)
 	if s == nil {
-		return errors.New("bilinmeyen bileşen")
+		return errors.New("unknown component")
 	}
 	c.mu.Lock()
 	if c.state[id].Busy {
@@ -233,7 +233,7 @@ func (c *Components) Install(id string) error {
 		c.setBusy(id, false, 0, "", err.Error())
 		return err
 	}
-	c.setBusy(id, true, 0, "İndiriliyor…", "")
+	c.setBusy(id, true, 0, "Downloading…", "")
 	tmp := filepath.Join(c.tools.Dir, id+".download")
 	last := time.Now()
 	err := httpDownload(url, tmp, func(done, total int64) {
@@ -245,11 +245,11 @@ func (c *Components) Install(id string) error {
 		if total > 0 {
 			pct = float64(done) * 100 / float64(total)
 		}
-		c.setBusy(id, true, pct, fmt.Sprintf("İndiriliyor… %s / %s", HumanBytes(done), HumanBytes(total)), "")
+		c.setBusy(id, true, pct, fmt.Sprintf("Downloading… %s / %s", HumanBytes(done), HumanBytes(total)), "")
 	})
 	if err != nil {
 		os.Remove(tmp)
-		c.setBusy(id, false, 0, "", "İndirilemedi: "+err.Error())
+		c.setBusy(id, false, 0, "", "Download failed: "+err.Error())
 		return err
 	}
 	c.setBusy(id, true, 100, "Kuruluyor…", "")
@@ -260,7 +260,7 @@ func (c *Components) Install(id string) error {
 	}
 	os.Remove(tmp)
 	if err != nil {
-		c.setBusy(id, false, 0, "", "Kurulamadı: "+err.Error())
+		c.setBusy(id, false, 0, "", "Install failed: "+err.Error())
 		return err
 	}
 	ver := runVersion(s.path(c.tools), s.versionArgs)
@@ -321,7 +321,7 @@ func (c *Components) place(s *compSpec, tmp string) error {
 	case "ffmpeg":
 		return extractFFmpeg(tmp, c.tools.FFmpegDir())
 	}
-	return errors.New("bilinmeyen bileşen")
+	return errors.New("unknown component")
 }
 
 func extractOne(zipPath, name, dst string) error {
@@ -339,7 +339,7 @@ func extractOne(zipPath, name, dst string) error {
 			return replaceFile(tmp, dst)
 		}
 	}
-	return fmt.Errorf("arşivde %s bulunamadı", name)
+	return fmt.Errorf("%s not found in the archive", name)
 }
 
 func extractFFmpeg(zipPath, dstDir string) error {
@@ -370,7 +370,7 @@ func extractFFmpeg(zipPath, dstDir string) error {
 		n++
 	}
 	if n == 0 {
-		return errors.New("arşivde ffmpeg bulunamadı")
+		return errors.New("ffmpeg not found in the archive")
 	}
 	return nil
 }
@@ -402,7 +402,7 @@ func httpDownload(url, dst string, progress func(done, total int64)) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "HizliIndir/"+AppVersion)
+	req.Header.Set("User-Agent", "PDM/"+AppVersion)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
@@ -455,7 +455,7 @@ func LatestYtdlpVersion() (string, error) {
 	if i := strings.LastIndex(loc, "/tag/"); i >= 0 {
 		return loc[i+5:], nil
 	}
-	return "", errors.New("sürüm bulunamadı")
+	return "", errors.New("version not found")
 }
 
 func HumanBytes(n int64) string {

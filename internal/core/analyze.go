@@ -117,15 +117,18 @@ func (m *Manager) Analyze(ctx context.Context, rawURL string, playlist bool, coo
 		return m.AnalyzeTorrent(ctx, rawURL, cookieID)
 	}
 	pu, err := url.Parse(rawURL)
+	if err == nil && pu.Scheme == "ftp" && pu.Host != "" {
+		return ftpAnalysis(pu), nil
+	}
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-		return nil, errors.New("Geçerli bir bağlantı (http/https) gir.")
+		return nil, errors.New("Enter a valid link (http, https or ftp).")
 	}
 	ext := strings.ToLower(path.Ext(pu.Path))
 	if directExts[ext] {
 		return probeFile(ctx, rawURL)
 	}
 	if !fileExists(m.comps.Tools().YtDlp()) {
-		return nil, errors.New("yt-dlp kurulu değil. Tercihler > Bileşenler'den kur.")
+		return nil, errors.New("yt-dlp is not installed. Install it in Preferences > Components.")
 	}
 	cookieFile := ""
 	if cookieID != "" && !isYouTube(rawURL) {
@@ -145,7 +148,7 @@ func (m *Manager) Analyze(ctx context.Context, rawURL string, playlist bool, coo
 			if perr == nil && !strings.Contains(a.ContentType, "text/html") {
 				return a, nil
 			}
-			return nil, errors.New("Bu sayfada indirilebilir video bulunamadı.")
+			return nil, errors.New("No downloadable video was found on this page.")
 		}
 		msg := lastErrorLine(stderr)
 		if msg == "" {
@@ -214,14 +217,14 @@ func (m *Manager) runInfo(ctx context.Context, rawURL string, playlist bool, coo
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
-		return nil, errb.String(), errors.New("Çözümleme zaman aşımına uğradı.")
+		return nil, errb.String(), errors.New("Analysis timed out.")
 	}
 	if err != nil {
 		return nil, errb.String(), err
 	}
 	var info ytInfo
 	if jerr := json.Unmarshal(out.Bytes(), &info); jerr != nil {
-		return nil, errb.String(), fmt.Errorf("yt-dlp çıktısı okunamadı: %v", jerr)
+		return nil, errb.String(), fmt.Errorf("could not read yt-dlp output: %v", jerr)
 	}
 	return &info, errb.String(), nil
 }
@@ -365,11 +368,11 @@ func probeFile(ctx context.Context, rawURL string) (*Analysis, error) {
 	req.Header.Set("Range", "bytes=0-0")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, errors.New("Sunucuya ulaşılamadı: " + err.Error())
+		return nil, errors.New("Could not reach the server: " + err.Error())
 	}
 	resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("Sunucu hata döndürdü (HTTP %d).", resp.StatusCode)
+		return nil, fmt.Errorf("The server returned an error (HTTP %d).", resp.StatusCode)
 	}
 	a := &Analysis{Kind: "file", URL: resp.Request.URL.String(), ContentType: resp.Header.Get("Content-Type")}
 	if cr := resp.Header.Get("Content-Range"); cr != "" {
@@ -390,7 +393,7 @@ func probeFile(ctx context.Context, rawURL string) (*Analysis, error) {
 			base = dec
 		}
 		if base == "/" || base == "." || base == "" {
-			base = "indirme"
+			base = "download"
 		}
 		a.FileName = base
 	}
@@ -431,4 +434,17 @@ func writeNetscapeCookies(p string, cookies []ExtCookie) error {
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", domain, incl, p, sec, exp, c.Name, c.Value)
 	}
 	return os.WriteFile(p, []byte(b.String()), 0o600)
+}
+
+// ftpAnalysis describes an ftp:// file (downloaded by aria2). The size is learned while downloading.
+func ftpAnalysis(pu *url.URL) *Analysis {
+	base := path.Base(pu.Path)
+	if dec, err := url.PathUnescape(base); err == nil {
+		base = dec
+	}
+	if base == "/" || base == "." || base == "" {
+		base = "download"
+	}
+	name := SanitizeFileName(base)
+	return &Analysis{Kind: "file", URL: pu.String(), FileName: name, Title: name, Site: pu.Hostname()}
 }

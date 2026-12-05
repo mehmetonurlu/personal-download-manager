@@ -1,78 +1,78 @@
 <p align="center">
-  <img src="docs/img/logo-128.png" width="96" alt="Hızlı İndir logosu">
+  <img src="docs/img/logo-128.png" width="96" alt="PDM logo">
 </p>
 
-<h1 align="center">Hızlı İndir</h1>
+<h1 align="center">Personal Download Manager (PDM)</h1>
 
 <p align="center">
-  <b>Windows için ücretsiz, açık kaynak video ve dosya indirme yöneticisi.</b><br>
-  Tarayıcıdaki videoyu tek tıkla indir, büyük dosyaları çok bağlantıyla hızlandır, torrentleri paylaşmadan indir.
+  <b>A free, open-source download manager for Windows.</b><br>
+  Download any video from your browser in one click, speed up big files with many connections, and download torrents without sharing.
 </p>
 
 <p align="center">
-  <a href="https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe"><b>⬇ Hızlı İndir'i indir (Windows 10/11, 64-bit)</b></a>
+  <a href="https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe"><b>⬇ Download PDM (Windows 10/11, 64-bit)</b></a>
   &nbsp;·&nbsp;
-  <a href="https://mehmetonurlu.github.io/hizli-indir/">Web sitesi</a>
+  <a href="https://mehmetonurlu.github.io/personal-download-manager/">Website</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/mehmetonurlu/hizli-indir/releases">Tüm sürümler</a>
+  <a href="https://github.com/mehmetonurlu/personal-download-manager/releases">All releases</a>
 </p>
 
 <p align="center">
-  <img src="docs/img/main.png" alt="Hızlı İndir ana ekranı: indirme listesi, hız grafiği ve ayrıntı paneli">
+  <img src="docs/img/main.png" alt="PDM main window: download list, speed graph and details panel">
 </p>
 
-## Neler yapar?
+## Features
 
-- **Videoların üstünde İndir düğmesi.** Tarayıcı eklentisi (Chrome, Edge, Brave, Opera, Vivaldi) videoların üstüne küçük bir düğme koyar; tıkla, kaliteyi seç, iner. Fare videonun üstündeyken **Alt+D** de olur.
-- **1000'den fazla site.** YouTube, Instagram, X, SoundCloud ve daha fazlası ([yt-dlp](https://github.com/yt-dlp/yt-dlp) sayesinde). 4K'ya kadar video, MP3 olarak ses, Türkçe/İngilizce altyazı.
-- **Çok bağlantılı hızlandırma.** Büyük dosyalar parçalara bölünüp aynı anda iner ([aria2](https://github.com/aria2/aria2)). Duraklat, kaldığı yerden devam et.
-- **Tarayıcı indirmelerini yakalar.** Tarayıcıda bir dosya inmeye başlayınca Hızlı İndir devralır, kaydetme penceresi hiç açılmaz.
-- **Torrent, ama sadece indirir.** Magnet ve .torrent desteği. Hiç kimseye tek bayt yüklemez (seed etmez).
-- **İndirmeden izle.** Torrentte video varsa "Sadece izle", "İzle ve indir" ya da "Sadece indir". Dahili oynatıcı MKV, HEVC, AC-3/DTS gibi formatları anında çevirir; ses dili ve altyazı seçilebilir.
-- **Zamanlayıcı ve "Bitince".** İndirmeleri belli saatlere bırak; hepsi bitince bilgisayarı uyut ya da kapat.
-- **Panodan yakalama.** Bir video ya da dosya bağlantısı kopyaladığında "İndireyim mi?" diye sorar.
-- **Renk paletleri.** 8 hazır palet, kendi rengin, koyu ve açık tema. Eklentideki düğme de aynı rengi alır.
+- **A download button on every video.** The browser extension (Chrome, Edge, Brave, Opera, Vivaldi) puts a small button on videos: click it, pick a quality, done. **Alt+D** works too while the mouse is over a video. The extension popup also lists the media it found on the page.
+- **1000+ sites.** YouTube, Instagram, X, SoundCloud and many more (via [yt-dlp](https://github.com/yt-dlp/yt-dlp)). Up to 4K, audio as MP3, subtitles.
+- **Its own fast download engine.** Files are written straight into one file over many connections. A connection that finishes early takes over half of the slowest remaining piece, and **auto boost** adds connections for as long as they make the download faster.
+- **Pause and resume, safely.** Progress is saved every second. If the file on the server changes in the meantime, PDM notices and starts again instead of giving you a broken file.
+- **Change link.** A download link expired? Right-click → *Change link…*, paste a fresh one and keep what is already downloaded.
+- **Catches browser downloads.** When a download starts in the browser, PDM takes it over before a save dialog even appears.
+- **Torrents, download only.** Magnet links and .torrent files. PDM never uploads a single byte.
+- **Watch while it downloads.** For torrents with video: *Just watch*, *Watch and download* or *Just download*. The built-in player converts MKV, HEVC, AC-3/DTS on the fly, with audio track and subtitle choice.
+- **HTTP, HTTPS and FTP** links.
+- **Scheduler and "When done".** Leave downloads to the night hours; put the computer to sleep or shut it down when everything is finished.
+- **Clipboard detection, per-download speed limits, statistics, colour themes** (8 palettes or your own colour, dark and light).
 
 <p align="center">
-  <img src="docs/img/gorunum.png" width="720" alt="Tercihler penceresinde Görünüm sekmesi: renk paletleri ve tema seçimi">
+  <img src="docs/img/speed.png" width="720" alt="Preferences, Speed tab: multi-connection downloading, auto boost and connections per file">
 </p>
 
-## Kurulum
+## Install
 
-1. [**HizliIndir-Kurulum.exe**](https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe) dosyasını indir ve çalıştır.
-2. Program imzasız olduğu için Windows SmartScreen uyarı verebilir: **Ek bilgi → Yine de çalıştır**.
-3. Program açılınca **Tercihler → Tarayıcı eklentileri → Eklentiyi kur** ile tarayıcı eklentisini kur.
+1. Download [**PDM-Setup.exe**](https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe) and run it.
+2. The app is not code-signed yet, so Windows SmartScreen may warn you: click **More info → Run anyway**.
+3. In PDM, open **Preferences → Browser extensions → Install extension** to add the browser extension.
 
-Eski bir sürüm kuruluysa kurulum onu **güncelle** olarak yeniler; ayarların ve indirme listen korunur.
+Installing over an older version updates it and keeps your settings and download list.
 
-> **Not:** DRM korumalı platformlar (Netflix, Disney+, Prime Video…) desteklenmez. Yalnızca indirme hakkın olan içerikleri indir.
+**Coming from Hızlı İndir?** PDM is the same app with a new name. Just run the installer: it replaces Hızlı İndir and keeps your settings, download list and browser extension. Restart your browser once afterwards.
 
-## Kaynaktan derleme
+> **Note:** DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported. Only download content you have the right to download.
 
-Gereken tek şey [Go](https://go.dev/dl/) 1.23 veya üstü. Bütün Go bağımlılıkları `third_party/` klasöründe, internetsiz derlenir.
+## Build from source
+
+All you need is [Go](https://go.dev/dl/) 1.23 or newer. Every Go dependency is in `third_party/`, so it builds offline.
 
 ```bat
-git clone https://github.com/mehmetonurlu/hizli-indir.git
-cd hizli-indir
+git clone https://github.com/mehmetonurlu/personal-download-manager.git
+cd personal-download-manager
 build.bat
 ```
 
-Çıktı: `dist\HizliIndir-Kurulum.exe`. Klasör yapısı, mimari, arayüzü tarayıcıda geliştirme ve sürüm notları için **[GELISTIRME.md](GELISTIRME.md)**'ye bak.
+The installer appears in `dist\PDM-Setup.exe`. On Linux or macOS use `./build.sh`. Run the tests with `go test ./internal/...`.
 
-## Sorun bildirme
+For the folder layout, how the engine works, developing the interface in a browser and the release notes, see **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 
-Bir hata bulduysan ya da önerin varsa [Issues](https://github.com/mehmetonurlu/hizli-indir/issues) sekmesinden yaz. Hangi sürümü kullandığını (Tercihler → Hakkında) ve indirmeye çalıştığın bağlantının türünü yazarsan daha hızlı çözülür.
+## Reporting problems
 
-## Lisans
+Found a bug or have an idea? Open an [issue](https://github.com/mehmetonurlu/personal-download-manager/issues). Mention your version (Preferences → About) and what kind of link you were downloading.
 
-Hızlı İndir [MIT lisansı](LICENSE) ile dağıtılır. Kullandığı açık kaynak bileşenler ve lisansları [THIRD_PARTY.md](THIRD_PARTY.md) dosyasında.
+## License
 
----
+PDM is released under the [MIT License](LICENSE). The open-source components it uses and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
-## English
+The download techniques of the PDM engine were inspired by [Ghost Downloader 3](https://github.com/XiaoYouChR/Ghost-Downloader-3); PDM's engine is its own code, written in Go.
 
-**Hızlı İndir** ("Fast Download") is a free, open-source download manager for Windows 10/11 (64-bit), similar to IDM. A browser extension adds a download button on top of videos; the app downloads from 1000+ sites via yt-dlp, accelerates large files with multi-connection aria2 downloads, takes over browser downloads, and supports magnet/.torrent links in download-only mode (it never uploads to peers). It has a built-in player that can stream torrent videos while they download, a scheduler, clipboard link detection and colour themes. The interface is in Turkish.
-
-[Download the installer](https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe) · Build from source with Go 1.23+ by running `build.bat` · MIT licensed.
-
-<p align="center"><sub>Mehmet Onurlu tarafından Claude ile yapıldı.</sub></p>
+<p align="center"><sub>Made by Mehmet Onurlu with Claude.</sub></p>

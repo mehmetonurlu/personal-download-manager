@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
-	"hizliindir/internal/core"
+	"pdm/internal/core"
 )
 
 type browserDef struct {
@@ -29,7 +29,7 @@ var browserDefs = []browserDef{
 	{id: "vivaldi", name: "Vivaldi", exe: "vivaldi.exe", page: "vivaldi://extensions", rel: []string{`Vivaldi\Application\vivaldi.exe`}, appPath: true, supported: true},
 	{id: "yandex", name: "Yandex Browser", exe: "browser.exe", page: "browser://extensions", rel: []string{`Yandex\YandexBrowser\Application\browser.exe`}, supported: true},
 	{id: "firefox", name: "Mozilla Firefox", exe: "firefox.exe", page: "about:addons", rel: []string{`Mozilla Firefox\firefox.exe`}, appPath: true, supported: false,
-		note: "Firefox yalnızca Mozilla onaylı eklenti kabul ediyor"},
+		note: "Firefox only accepts extensions signed by Mozilla"},
 }
 
 func appPathLookup(exe string) string {

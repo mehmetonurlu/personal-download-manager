@@ -1,6 +1,6 @@
 //go:build windows
 
-// Command HizliIndir is the Windows desktop application.
+// Command PDM is the Windows desktop application.
 package main
 
 import (
@@ -19,9 +19,9 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 
-	"hizliindir"
-	"hizliindir/internal/core"
-	"hizliindir/internal/win"
+	"pdm"
+	"pdm/internal/core"
+	"pdm/internal/win"
 )
 
 const iconID = 2
@@ -47,7 +47,7 @@ type platform struct {
 }
 
 func (p *platform) PickFolder(start string) (string, error) {
-	path, err := win.PickFolder(p.hwnd, "İndirme klasörünü seç", start)
+	path, err := win.PickFolder(p.hwnd, "Select the download folder", start)
 	if err == win.ErrCancelled {
 		return "", nil
 	}
@@ -118,7 +118,7 @@ func (p *platform) checkAlive() {
 	if wait(6 * time.Second) {
 		return
 	}
-	log.Print("arayüz bağlanmadı, sayfa yeniden yükleniyor")
+	log.Print("the interface did not connect; reloading the page")
 	p.w.Dispatch(func() { p.w.Navigate(p.url) })
 	if wait(15 * time.Second) {
 		return
@@ -127,7 +127,7 @@ func (p *platform) checkAlive() {
 	if time.Since(p.started) < 90*time.Second {
 		return
 	}
-	log.Print("arayüz hâlâ yok, program yeniden başlatılıyor")
+	log.Print("the interface is still missing; restarting the app")
 	p.relaunch()
 }
 
@@ -192,7 +192,7 @@ func (p *platform) Power(action string) error { return win.Power(action) }
 // onClipboard asks whether a freshly copied link should be downloaded.
 func (p *platform) onClipboard(text string) {
 	if p.srv == nil || (p.hwnd != 0 && win.IsForeground(p.hwnd)) {
-		return // copied inside Hızlı İndir itself
+		return // copied inside PDM itself
 	}
 	u, ok := core.LooksDownloadable(text)
 	if !ok || !p.srv.Clipboard(u) {
@@ -201,11 +201,11 @@ func (p *platform) onClipboard(text string) {
 	p.clipMu.Lock()
 	p.clipURL, p.clipAt = u, time.Now()
 	p.clipMu.Unlock()
-	p.tray.Balloon("Bu bağlantıyı indireyim mi?", u+"\nİndirmek için bu bildirime tıkla.")
+	p.tray.Balloon("Download this link?", u+"\nClick this notification to download it.")
 	p.m.Broker.Publish("clipboard", map[string]string{"url": u})
 }
 
-// onBalloonClick opens the "Yeni indirme" dialog for a clipboard link, or just the window.
+// onBalloonClick opens the "New download" dialog for a clipboard link, or just the window.
 func (p *platform) onBalloonClick() {
 	p.clipMu.Lock()
 	u := p.clipURL
@@ -257,12 +257,12 @@ func main() {
 		_ = core.ForwardArgs(port, args)
 		return
 	}
-	locked := win.SingleInstanceLock("Local\\HizliIndirApp")
+	locked := win.SingleInstanceLock("Local\\PDMApp")
 	if !locked && hasArg(args, "--relaunch") {
 		// the old copy is still shutting down: wait for it
 		for i := 0; i < 60 && !locked; i++ {
 			time.Sleep(250 * time.Millisecond)
-			locked = win.SingleInstanceLock("Local\\HizliIndirApp")
+			locked = win.SingleInstanceLock("Local\\PDMApp")
 		}
 	}
 	if !locked {
@@ -290,11 +290,11 @@ func main() {
 
 	l, port, err := core.Listen()
 	if err != nil {
-		win.MessageBox(0, "Hızlı İndir", "Program başlatılamadı: yerel bağlantı noktası açılamadı.\n\n"+err.Error(), win.MB_ICONERROR)
+		win.MessageBox(0, "PDM", "The app could not start: no local port could be opened.\n\n"+err.Error(), win.MB_ICONERROR)
 		return
 	}
 	key := core.ExtKey(data)
-	srv := &core.Server{M: m, Platform: p, UI: hizliindir.UI(), Ext: hizliindir.Extension(), DataDir: data, Port: port, Key: key}
+	srv := &core.Server{M: m, Platform: p, UI: pdm.UI(), Ext: pdm.Extension(), DataDir: data, Port: port, Key: key}
 	p.srv = srv
 	go srv.Serve(l)
 	srvShutdown = srv.Shutdown
@@ -317,11 +317,11 @@ func main() {
 		DataPath:  filepath.Join(data, "webview"),
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title: "Hızlı İndir", Width: uint(ww), Height: uint(wh), IconId: iconID, Center: true, Hidden: startHidden,
+			Title: "Personal Download Manager", Width: uint(ww), Height: uint(wh), IconId: iconID, Center: true, Hidden: startHidden,
 		},
 	})
 	if w == nil {
-		if win.MessageBox(0, "Hızlı İndir", "Arayüz açılamadı. Microsoft Edge WebView2 eksik ya da bozuk olabilir.\n\nİndirme sayfası açılsın mı?", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
+		if win.MessageBox(0, "PDM", "The interface could not be opened. Microsoft Edge WebView2 may be missing or damaged.\n\nOpen the download page?", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
 			_ = win.ShellOpen(win.WebView2DownloadURL)
 		}
 		m.Save(true)
@@ -336,17 +336,17 @@ func main() {
 	}
 
 	// tray icon
-	p.tray = win.NewTray(iconID, "Hızlı İndir")
+	p.tray = win.NewTray(iconID, "PDM")
 	p.tray.OnOpen = p.show
 	p.tray.OnBalloonClick = p.onBalloonClick
 	p.tray.Menu = []win.MenuItem{
-		{Text: "Hızlı İndir'i aç", Default: true, OnClick: p.show},
+		{Text: "Open PDM", Default: true, OnClick: p.show},
 		{Text: "Yeni indirme…", OnClick: func() { p.show(); m.Broker.Publish("openAdd", nil) }},
 		{},
-		{Text: "Tümünü duraklat", OnClick: func() { go m.PauseAll() }},
-		{Text: "Tümünü devam ettir", OnClick: func() { go m.ResumeAll() }},
+		{Text: "Pause all", OnClick: func() { go m.PauseAll() }},
+		{Text: "Resume all", OnClick: func() { go m.ResumeAll() }},
 		{},
-		{Text: "Çıkış", OnClick: func() { p.Quit() }},
+		{Text: "Exit", OnClick: func() { p.Quit() }},
 	}
 
 	webview2.CloseHandler = func() bool {
@@ -357,7 +357,7 @@ func main() {
 		if s.CloseToTray {
 			p.hide()
 			if !s.TrayHintShown {
-				p.tray.Balloon("Hızlı İndir arka planda çalışıyor", "İndirmeler devam ediyor. Açmak için saat yanındaki simgeye tıkla.")
+				p.tray.Balloon("PDM is running in the background", "Your downloads continue. Click the icon next to the clock to open it.")
 				m.SetTrayHintShown()
 			}
 			return true
@@ -407,7 +407,7 @@ func background(m *core.Manager, p *platform) {
 				if c.ID == "ytdlp" && c.Installed && c.Version != "" && c.Version != latest {
 					// running downloads keep their copy; new ones get the new yt-dlp
 					if m.ReplaceComponent("ytdlp") == nil {
-						m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "yt-dlp güncellendi: " + latest})
+						m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "yt-dlp updated: " + latest})
 					}
 				}
 			}
@@ -415,9 +415,9 @@ func background(m *core.Manager, p *platform) {
 	}
 	for range time.Tick(2 * time.Second) {
 		n, sp := m.Stats()
-		tip := "Hızlı İndir"
+		tip := "PDM"
 		if n > 0 {
-			tip = fmt.Sprintf("Hızlı İndir — %d indirme · %s/s", n, core.HumanBytes(int64(sp)))
+			tip = fmt.Sprintf("PDM — %d downloading · %s/s", n, core.HumanBytes(int64(sp)))
 		}
 		p.tray.SetTip(tip)
 	}
@@ -432,30 +432,30 @@ func refreshExtensions(data, key string) {
 	}
 	for _, e := range entries {
 		if e.IsDir() {
-			_ = core.WriteExtension(hizliindir.Extension(), filepath.Join(root, e.Name()), e.Name(), key)
+			_ = core.WriteExtension(pdm.Extension(), filepath.Join(root, e.Name()), e.Name(), key)
 		}
 	}
 }
 
 func uninstall(exe string, quiet bool) {
-	if !quiet && win.MessageBox(0, "Hızlı İndir'i kaldır", "Hızlı İndir bilgisayarından kaldırılsın mı?\n\nİndirdiğin dosyalar silinmez.", win.MB_YESNO|win.MB_ICONQUESTION) != win.IDYES {
+	if !quiet && win.MessageBox(0, "Uninstall PDM", "Remove Personal Download Manager from this computer?\n\nYour downloaded files are not deleted.", win.MB_YESNO|win.MB_ICONQUESTION) != win.IDYES {
 		return
 	}
 	if port := core.FindRunning(); port != 0 {
 		_ = core.PostLocal(port, "/api/quit", map[string]string{})
 		time.Sleep(1500 * time.Millisecond)
 	}
-	win.KillRunning("HizliIndir.exe")
+	win.KillRunning("PDM.exe")
 	time.Sleep(time.Second) // let WebView2 helper processes exit before deleting their folder
 	os.Remove(win.StartMenuShortcut())
 	os.Remove(win.DesktopShortcut())
 	win.RemoveRegistration()
 	os.RemoveAll(dataDir())
 	dir := filepath.Dir(exe)
-	if strings.EqualFold(filepath.Base(dir), "HizliIndir") {
+	if strings.EqualFold(filepath.Base(dir), "PDM") {
 		win.DeleteLater(dir)
 	}
 	if !quiet {
-		win.MessageBox(0, "Hızlı İndir", "Hızlı İndir kaldırıldı.\n\nTarayıcına eklediğin eklentiyi de eklentiler sayfasından kaldırabilirsin.", win.MB_ICONINFO)
+		win.MessageBox(0, "PDM", "Personal Download Manager has been removed.\n\nYou can also remove the browser extension from your browser's extensions page.", win.MB_ICONINFO)
 	}
 }

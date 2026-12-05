@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"hizliindir/internal/torrent"
+	"pdm/internal/torrent"
 )
 
-// End-to-end: magnet → file list → "Sadece izle" → probe → on-the-fly conversion →
+// End-to-end: magnet → file list → "Just watch" → probe → on-the-fly conversion →
 // subtitles → range requests → closing the player removes everything.
 // Needs ffmpeg/ffprobe on PATH (skipped otherwise).
 func TestTorrentWatchEndToEnd(t *testing.T) {
@@ -110,7 +110,7 @@ func TestTorrentWatchEndToEnd(t *testing.T) {
 		t.Fatalf("video not marked: %+v", an.Files)
 	}
 
-	// 2) "Sadece izle"
+	// 2) "Just watch"
 	var d Download
 	post("/api/add", map[string]interface{}{"kind": "torrent", "torrentId": an.TorrentID, "files": []int{film}, "watch": "watch", "playFile": film}, &d)
 	if !d.WatchOnly || len(d.Files) != 2 { // the video plus its subtitle, taken along automatically
@@ -207,13 +207,13 @@ func TestTorrentWatchEndToEnd(t *testing.T) {
 	if strings.TrimSpace(string(pr)) != "h264" {
 		t.Fatalf("hevc transcode: %d %q", resp.StatusCode, pr)
 	}
-	// "İzle ve indir" keeps the file in the downloads folder
+	// "Watch and download" keeps the file in the downloads folder
 	waitFor(t, "izle+indir done", func() bool { x := status(m, d2.ID); return x != nil && x.Status == StCompleted })
 	if x := status(m, d2.ID); !strings.HasPrefix(x.FilePath, m.Settings().DownloadDir) || !fileExists(filepath.Join(x.FilePath, "Ekstra.hevc.mkv")) {
 		t.Fatalf("kept file: %s", x.FilePath)
 	}
 
-	// 8) closing the player of "Sadece izle" removes the download and its files
+	// 8) closing the player of "Just watch" removes the download and its files
 	watchID := ""
 	for _, x := range m.List() {
 		if x.WatchOnly && x.TorFiles[0] == film {

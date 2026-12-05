@@ -1,4 +1,4 @@
-module hizliindir
+module pdm
 
 go 1.23.0
 

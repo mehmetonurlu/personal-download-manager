@@ -130,11 +130,11 @@ func handshake(ctx context.Context, addr netip.AddrPort, ih, peerID [20]byte) (n
 	}
 	if resp[0] != 19 || string(resp[1:20]) != protocolName || !bytes.Equal(resp[28:48], ih[:]) {
 		conn.Close()
-		return nil, false, errors.New("el sıkışma geçersiz")
+		return nil, false, errors.New("invalid handshake")
 	}
 	if bytes.Equal(resp[48:68], peerID[:]) {
 		conn.Close()
-		return nil, false, errors.New("kendimize bağlandık")
+		return nil, false, errors.New("connected to ourselves")
 	}
 	conn.SetDeadline(time.Time{})
 	return conn, resp[25]&0x10 != 0, nil
@@ -151,7 +151,7 @@ func readMsg(r *bufio.Reader, buf []byte) ([]byte, error) {
 		return nil, nil
 	}
 	if n > maxMsg {
-		return nil, errors.New("çok büyük mesaj")
+		return nil, errors.New("message too large")
 	}
 	if int(n) > cap(buf) {
 		buf = make([]byte, n)
@@ -183,7 +183,7 @@ func (t *Torrent) runPeer(addr netip.AddrPort) {
 	if ext {
 		hs := map[string]interface{}{
 			"m":    map[string]interface{}{"ut_metadata": extMetadata, "ut_pex": extPex},
-			"v":    "Hizli Indir",
+			"v":    "PDM",
 			"reqq": 250,
 		}
 		if p.send(extMsg(0, bencode(hs))) != nil {

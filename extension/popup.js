@@ -25,13 +25,13 @@ function message(text, cls = '') {
 }
 
 async function sendLink(req) {
-  message('Gönderiliyor…');
+  message('Sending…');
   const r = await send({ type: 'download', ...req });
   if (r && r.ok) {
-    message(r.launched ? 'Program açılıyor…' : r.quick ? 'Kuyruğa eklendi ✓' : 'Programa gönderildi ✓', 'ok');
+    message(r.launched ? 'Opening PDM…' : r.quick ? 'Added to the queue ✓' : 'Sent to PDM ✓', 'ok');
     setTimeout(() => window.close(), 900);
   } else {
-    message((r && r.error) || 'Gönderilemedi.', 'err');
+    message((r && r.error) || 'Could not send.', 'err');
   }
 }
 
@@ -40,7 +40,7 @@ async function sendLink(req) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const okPage = tab && /^https?:/i.test(tab.url || '');
   $('page').disabled = !okPage;
-  if (!okPage) message('Bu sayfada indirilecek bir şey yok.');
+  if (!okPage) message('There is nothing to download on this page.');
 
   $('page').onclick = () => sendLink({ pageUrl: tab.url, title: tab.title, tabId: tab.id });
   $('open').onclick = async () => { await send({ type: 'openApp' }); window.close(); };
@@ -64,7 +64,7 @@ async function sendLink(req) {
   $('resetPos').onclick = async () => {
     try { await chrome.storage.local.remove(posKey); } catch (_) { /* ignore */ }
     $('resetPos').disabled = true;
-    message('Düğme bu sitede yine üst ortada.', 'ok');
+    message('The button is back at the top centre on this site.', 'ok');
   };
 
   send({ type: 'getCapture' }).then((r) => {
@@ -75,13 +75,13 @@ async function sendLink(req) {
   });
   $('cap').onchange = async () => {
     const r = await send({ type: 'setCapture', on: $('cap').checked });
-    if (r && r.connected) message(r.on ? 'İndirmeler Hızlı İndir ile yapılacak.' : 'İndirmeler tarayıcıda kalacak.', 'ok');
+    if (r && r.connected) message(r.on ? 'Downloads will go to PDM.' : 'Downloads will stay in the browser.', 'ok');
   };
 
   send({ type: 'status' }).then((s) => {
     const on = s && s.connected;
     $('dot').className = 'dot ' + (on ? 'on' : 'off');
-    $('st').textContent = on ? 'Programa bağlı' : 'Program kapalı — tıklayınca açılır';
+    $('st').textContent = on ? 'Connected to PDM' : 'PDM is closed — it opens when you click';
   });
 
   if (tab) {

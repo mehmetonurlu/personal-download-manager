@@ -1,4 +1,4 @@
-# Hızlı İndir — loads the unpacked extension through the browser's own extensions page by
+# PDM — loads the unpacked extension through the browser's own extensions page by
 # doing what the user would do there: switch on "Developer mode", press "Load unpacked" and
 # pick the folder. It uses Windows UI Automation, so it all happens visibly on screen.
 # Browsers no longer allow installing an unpacked extension silently (Chrome 137 removed
@@ -116,7 +116,7 @@ function PressToggle($e) {
 }
 
 # ---------- 1. the extensions page, developer mode, "Load unpacked" ----------
-Say 'STEP:Eklentiler sayfası bekleniyor…'
+Say 'STEP:Waiting for the extensions page…'
 $load = $null
 $sawPage = $false
 $devPressedAt = $null
@@ -131,7 +131,7 @@ while (TimeLeft) {
       $again = ($null -eq $devPressedAt) -or (($st -eq 'Off') -and ((Get-Date) - $devPressedAt).TotalSeconds -gt 5)
       if ($st -ne 'On' -and $again) {
         # never switch it off: only pressed when it is known to be off, or once when unknown
-        Say 'STEP:Geliştirici modu açılıyor…'
+        Say 'STEP:Turning on Developer mode…'
         PressToggle $d
         $devPressedAt = Get-Date
       }
@@ -142,11 +142,11 @@ while (TimeLeft) {
   Start-Sleep -Milliseconds 600
 }
 if ($null -eq $load) {
-  if ($sawPage) { Fail 'Paketlenmemiş öğe yükle düğmesi bulunamadı' }
-  Fail 'Tarayıcının eklentiler sayfası bulunamadı'
+  if ($sawPage) { Fail 'The Load unpacked button was not found' }
+  Fail 'The browser extensions page was not found'
 }
 
-Say 'STEP:Paketlenmemiş öğe yükleniyor…'
+Say 'STEP:Loading the unpacked extension…'
 Press $load
 
 # ---------- 2. the folder picker ----------
@@ -163,9 +163,9 @@ while ((TimeLeft) -and ($null -eq $dlg)) {
   }
   if ($null -eq $dlg) { Start-Sleep -Milliseconds 400 }
 }
-if ($null -eq $dlg) { Fail 'Klasör seçme penceresi açılmadı' }
+if ($null -eq $dlg) { Fail 'The folder picker did not open' }
 
-Say 'STEP:Eklenti klasörü seçiliyor…'
+Say 'STEP:Selecting the extension folder…'
 Start-Sleep -Milliseconds 400
 $edit = $null
 foreach ($id in @('1152', '1148')) {
@@ -178,10 +178,10 @@ if ($null -eq $edit) {
     foreach ($c in $dlg.FindAll($TS::Descendants, (TypeIs ($CT::Edit)))) { if (Usable $c) { $edit = $c } }
   } catch {}
 }
-if ($null -eq $edit) { Fail 'Klasör kutusu bulunamadı' }
+if ($null -eq $edit) { Fail 'The folder box was not found' }
 try {
   $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($dir)
-} catch { Fail ('Klasör yazılamadı: ' + $_.Exception.Message) }
+} catch { Fail ('Could not type the folder: ' + $_.Exception.Message) }
 Start-Sleep -Milliseconds 300
 
 $ok = $null
@@ -202,6 +202,6 @@ $closed = $false
 while ((Get-Date) -lt $until) {
   try { $null = $dlg.Current.Name; Start-Sleep -Milliseconds 300 } catch { $closed = $true; break }
 }
-if (-not $closed) { Fail 'Klasör seçme penceresi kapanmadı' }
+if (-not $closed) { Fail 'The folder picker did not close' }
 Say 'OK'
 exit 0

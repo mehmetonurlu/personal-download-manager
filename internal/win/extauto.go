@@ -43,21 +43,21 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 		}
 	}
 	if def == nil || !def.supported {
-		return errors.New("bu tarayıcıya eklenti otomatik kurulamıyor")
+		return errors.New("the extension cannot be installed automatically in this browser")
 	}
 	exe := findBrowser(*def)
 	if exe == "" {
-		return errors.New(def.name + " bulunamadı")
+		return errors.New(def.name + " was not found")
 	}
 	if st, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil || st.IsDir() {
-		return errors.New("eklenti dosyaları hazır değil")
+		return errors.New("the extension files are not ready")
 	}
 
-	step(def.name + " açılıyor…")
+	step("Opening " + def.name + "…")
 	open := exec.Command(exe, "--new-window", def.page)
 	open.Dir = filepath.Dir(exe)
 	if err := open.Start(); err != nil {
-		return errors.New(def.name + " açılamadı: " + err.Error())
+		return errors.New(def.name + " could not be opened: " + err.Error())
 	}
 	go open.Wait() // a running browser hands the request over and exits at once
 
@@ -79,7 +79,7 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 	var errBuf strings.Builder
 	cmd.Stderr = &limitedWriter{b: &errBuf, n: 4096}
 	if err := cmd.Start(); err != nil {
-		return errors.New("PowerShell başlatılamadı: " + err.Error())
+		return errors.New("PowerShell could not be started: " + err.Error())
 	}
 	result := ""
 	sc := bufio.NewScanner(out)
@@ -99,7 +99,7 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 	case strings.HasPrefix(result, "ERR:"):
 		return errors.New(strings.TrimPrefix(result, "ERR:"))
 	case ctx.Err() != nil:
-		return errors.New("zaman aşımı")
+		return errors.New("timed out")
 	case werr != nil:
 		msg := strings.TrimSpace(errBuf.String())
 		if i := strings.IndexByte(msg, '\n'); i > 0 {
@@ -108,9 +108,9 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 		if msg == "" {
 			msg = werr.Error()
 		}
-		return errors.New("otomasyon çalışmadı: " + msg)
+		return errors.New("the automation did not work: " + msg)
 	}
-	return errors.New("otomasyon yarıda kaldı")
+	return errors.New("the automation stopped halfway")
 }
 
 type limitedWriter struct {

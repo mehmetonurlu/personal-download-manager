@@ -16,7 +16,7 @@ import (
 
 // ---------- bencode ----------
 
-var errBencode = errors.New("bozuk bencode verisi")
+var errBencode = errors.New("invalid bencode data")
 
 type decoder struct {
 	b   []byte
@@ -178,7 +178,7 @@ func benc(buf *bytes.Buffer, v interface{}) {
 		}
 		buf.WriteByte('e')
 	default:
-		panic(fmt.Sprintf("bencode: desteklenmeyen tür %T", v))
+		panic(fmt.Sprintf("bencode: unsupported type %T", v))
 	}
 }
 

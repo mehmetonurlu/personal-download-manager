@@ -3,9 +3,9 @@ package core
 import "time"
 
 const (
-	AppName    = "Hızlı İndir"
-	AppID      = "hizliindir"
-	AppVersion = "1.0.8"
+	AppName    = "Personal Download Manager"
+	AppID      = "pdm"
+	AppVersion = "1.1.0"
 	BasePort   = 41730
 	PortCount  = 10
 )
@@ -25,7 +25,8 @@ type Settings struct {
 	DownloadDir       string `json:"downloadDir"`
 	MaxConcurrent     int    `json:"maxConcurrent"`
 	Connections       int    `json:"connections"`
-	UseAria2          bool   `json:"useAria2"`
+	UseAria2          bool   `json:"useAria2"`  // multi-connection downloading (PDM engine / aria2)
+	AutoBoost         bool   `json:"autoBoost"` // add connections while it makes the download faster
 	SpeedLimitKB      int    `json:"speedLimitKB"`
 	DefaultQuality    string `json:"defaultQuality"` // best | 2160 | 1440 | 1080 | 720 | 480 | 360
 	DefaultMode       string `json:"defaultMode"`    // video | audio
@@ -46,7 +47,7 @@ type Settings struct {
 	Palette        string `json:"palette"`        // blue (default) | purple | green | … | custom
 	AccentColor    string `json:"accentColor"`    // #rrggbb, used when Palette is "custom"
 	ClipboardWatch bool   `json:"clipboardWatch"` // offer to download links copied to the clipboard
-	TorrentHandler bool   `json:"torrentHandler"` // open magnet links and .torrent files with Hızlı İndir
+	TorrentHandler bool   `json:"torrentHandler"` // open magnet links and .torrent files with PDM
 	SubLangs       string `json:"subLangs"`       // subtitle languages, e.g. "tr,en"
 
 	SchedEnabled bool   `json:"schedEnabled"`
@@ -61,6 +62,7 @@ func DefaultSettings(downloadDir string) Settings {
 		MaxConcurrent:    3,
 		Connections:      8,
 		UseAria2:         true,
+		AutoBoost:        true,
 		DefaultQuality:   "1080",
 		DefaultMode:      "video",
 		CompatMP4:        true,
@@ -74,7 +76,7 @@ func DefaultSettings(downloadDir string) Settings {
 		AccentColor:      "#3b82f6",
 		ClipboardWatch:   true,
 		TorrentHandler:   true,
-		SubLangs:         "tr,en",
+		SubLangs:         "en",
 		SchedStart:       "02:00",
 		SchedStop:        "08:00",
 	}
@@ -114,7 +116,8 @@ type Download struct {
 	AddedAt     int64    `json:"addedAt"`
 	CompletedAt int64    `json:"completedAt,omitempty"`
 	NoAria      bool     `json:"noAria,omitempty"`
-	Category    string   `json:"category"` // video | audio | other
+	NoNative    bool     `json:"noNative,omitempty"` // the PDM engine failed once: aria2 / yt-dlp take over
+	Category    string   `json:"category"`           // video | audio | other
 	TempFiles   []string `json:"tempFiles,omitempty"`
 	CookieID    string   `json:"cookieId,omitempty"`
 	UserAgent   string   `json:"userAgent,omitempty"`
@@ -127,7 +130,7 @@ type Download struct {
 	InfoHash  string    `json:"infoHash,omitempty"`
 	TorFiles  []int     `json:"torFiles,omitempty"`  // selected file indices
 	Files     []TorFile `json:"files,omitempty"`     // the selected files (for the player)
-	WatchOnly bool      `json:"watchOnly,omitempty"` // "Sadece izle": deleted when the player closes
+	WatchOnly bool      `json:"watchOnly,omitempty"` // "Just watch": deleted when the player closes
 	Stream    bool      `json:"stream,omitempty"`    // fetch pieces in playback order (only while being watched)
 	// PlayStarted: the torrent was paused and only started for the player; it pauses again afterwards.
 	PlayStarted bool `json:"playStarted,omitempty"`
@@ -235,7 +238,7 @@ type Platform interface {
 	SetAutostart(on bool) error
 	// OpenInPlayer opens a stream address in an installed video player (VLC, PotPlayer…).
 	OpenInPlayer(url string) error
-	// SetTorrentHandler makes Hızlı İndir open magnet links and .torrent files (or stops it).
+	// SetTorrentHandler makes PDM open magnet links and .torrent files (or stops it).
 	SetTorrentHandler(on bool) error
 	// Power puts the computer to "sleep" or "shutdown".
 	Power(action string) error

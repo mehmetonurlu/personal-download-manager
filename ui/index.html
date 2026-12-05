@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Hızlı İndir</title>
+<title>Personal Download Manager</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="logo.svg">
 <link rel="stylesheet" href="app.css">
@@ -12,18 +12,18 @@
   <header class="topbar">
     <div class="brand">
       <img src="logo.svg" alt="">
-      <div><b>Hızlı İndir</b><small id="brandSub">İndirme yöneticisi</small></div>
+      <div><b>PDM</b><small id="brandSub">Personal Download Manager</small></div>
     </div>
-    <button class="btn primary" id="bAdd" title="Bağlantı ekle (Ctrl+N)"></button>
+    <button class="btn primary" id="bAdd" title="Add a link (Ctrl+N)"></button>
     <div class="tb-sep"></div>
-    <button class="btn" id="bResume" title="Devam ettir"></button>
-    <button class="btn" id="bPause" title="Duraklat"></button>
-    <button class="btn" id="bPauseAll" title="Tümünü duraklat"></button>
-    <button class="btn ghost-danger" id="bDelete" title="Sil (Delete)"></button>
-    <button class="btn" id="bFolder" title="Klasörü aç"></button>
+    <button class="btn" id="bResume" title="Resume"></button>
+    <button class="btn" id="bPause" title="Pause"></button>
+    <button class="btn" id="bPauseAll" title="Pause all"></button>
+    <button class="btn ghost-danger" id="bDelete" title="Delete (Del)"></button>
+    <button class="btn" id="bFolder" title="Open folder"></button>
     <div class="spacer"></div>
-    <label class="search"><span id="iSearch"></span><input id="q" placeholder="İndirmelerde ara…" spellcheck="false"></label>
-    <button class="btn icon" id="bPrefs" title="Tercihler"></button>
+    <label class="search"><span id="iSearch"></span><input id="q" placeholder="Search downloads…" spellcheck="false"></label>
+    <button class="btn icon" id="bPrefs" title="Preferences"></button>
   </header>
 
   <div class="main">
@@ -31,7 +31,7 @@
     <section class="content">
       <div id="banner"></div>
       <div class="list-head">
-        <div>Dosya adı</div><div class="r">Boyut</div><div>Durum</div><div class="r">Hız</div><div class="r">Kalan</div><div class="r">Eklenme</div>
+        <div>File name</div><div class="r">Size</div><div>Status</div><div class="r">Speed</div><div class="r">Time left</div><div class="r">Added</div>
       </div>
       <div class="list" id="list"></div>
       <div class="details hidden" id="details"></div>

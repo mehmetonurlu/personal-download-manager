@@ -37,7 +37,7 @@ type Client struct {
 // NewClient creates a client.
 func NewClient() *Client {
 	c := &Client{Port: 6881, peerCache: map[[20]byte][]netip.AddrPort{}}
-	copy(c.peerID[:], "-HZ0107-")
+	copy(c.peerID[:], "-PD0110-")
 	rand.Read(c.peerID[8:])
 	return c
 }
@@ -192,12 +192,12 @@ func (c *Client) FetchInfo(ctx context.Context, m *MetaInfo) error {
 		n, known := len(t.peers), len(t.known)
 		t.mu.Unlock()
 		if known == 0 {
-			return errors.New("bu torrenti paylaşan kimse bulunamadı")
+			return errors.New("nobody sharing this torrent was found")
 		}
 		if n == 0 {
-			return errors.New("paylaşanlara bağlanılamadı, biraz sonra tekrar dene")
+			return errors.New("could not connect to the peers; try again a little later")
 		}
-		return errors.New("torrent bilgisi alınamadı (zaman aşımı)")
+		return errors.New("could not get the torrent information (timed out)")
 	case <-t.done:
 		return t.doneErr
 	}
@@ -1031,7 +1031,7 @@ func (t *Torrent) gotBlock(p *peer, i, begin int, data []byte) {
 	t.mu.Unlock()
 	if werr != nil {
 		if !errors.Is(werr, errStopped) {
-			t.finish(errors.New("diske yazılamadı: " + werr.Error()))
+			t.finish(errors.New("could not write to disk: " + werr.Error()))
 		}
 		return
 	}
@@ -1328,7 +1328,7 @@ func (t *Torrent) NewReader(ctx context.Context, i int) (*Reader, error) {
 		return nil, errors.New("dosya yok")
 	}
 	if !t.fileWanted[i] {
-		return nil, errors.New("bu dosya indirilmek üzere seçilmedi")
+		return nil, errors.New("this file was not selected for download")
 	}
 	r := &Reader{t: t, file: i, ctx: ctx}
 	t.readers[r] = t.info.Files[i].Offset
@@ -1360,7 +1360,7 @@ func (r *Reader) Seek(off int64, whence int) (int64, error) {
 		off += r.Length()
 	}
 	if off < 0 {
-		return 0, errors.New("geçersiz konum")
+		return 0, errors.New("invalid position")
 	}
 	r.pos = off
 	r.mark()

@@ -26,19 +26,19 @@ const MaxTrackers = 100
 func CleanTracker(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return "", errors.New("boş adres")
+		return "", errors.New("empty address")
 	}
 	if len(s) > 512 {
-		return "", errors.New("adres çok uzun")
+		return "", errors.New("address too long")
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return "", errors.New("geçersiz adres")
+		return "", errors.New("invalid address")
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https", "udp":
 	default:
-		return "", errors.New("yalnızca http, https ve udp izleyicileri desteklenir")
+		return "", errors.New("only http, https and udp trackers are supported")
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	return u.String(), nil

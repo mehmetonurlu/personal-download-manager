@@ -48,7 +48,7 @@ func PickFolder(owner uintptr, title, start string) (string, error) {
 	dlg.call(10, uintptr(unsafe.Pointer(&opts))) // GetOptions
 	dlg.call(9, uintptr(opts|0x20|0x40|0x800))   // SetOptions: PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST
 	dlg.call(17, uintptr(unsafe.Pointer(u(title))))
-	dlg.call(18, uintptr(unsafe.Pointer(u("Klasörü seç"))))
+	dlg.call(18, uintptr(unsafe.Pointer(u("Select folder"))))
 	if start != "" {
 		var item *comObj
 		hr, _, _ := pSHCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(u(start))), 0, uintptr(unsafe.Pointer(&iidIShellItem)), uintptr(unsafe.Pointer(&item)))
@@ -70,7 +70,7 @@ func PickFolder(owner uintptr, title, start string) (string, error) {
 	defer res.release()
 	var p *uint16
 	if hr := res.call(5, 0x80058000, uintptr(unsafe.Pointer(&p))); int32(hr) < 0 || p == nil { // GetDisplayName(SIGDN_FILESYSPATH)
-		return "", errors.New("klasör yolu alınamadı")
+		return "", errors.New("could not get the folder path")
 	}
 	defer pCoTaskMemFree.Call(uintptr(unsafe.Pointer(p)))
 	return windows.UTF16PtrToString(p), nil

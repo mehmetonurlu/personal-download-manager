@@ -16,7 +16,7 @@ import (
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity type="win32" name="HizliIndir.{{NAME}}" version="{{VER}}.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="PDM.{{NAME}}" version="{{VER}}.0" processorArchitecture="amd64"/>
   <description>{{DESC}}</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>
@@ -96,7 +96,7 @@ func versionInfo(desc, product, ver, orig string) []byte {
 		strNode("FileDescription", desc),
 		strNode("FileVersion", ver+".0"),
 		strNode("InternalName", strings.TrimSuffix(orig, ".exe")),
-		strNode("LegalCopyright", "Ücretsiz kişisel kullanım"),
+		strNode("LegalCopyright", "MIT License"),
 		strNode("OriginalFilename", orig),
 		strNode("ProductName", product),
 		strNode("ProductVersion", ver),
@@ -112,10 +112,10 @@ func versionInfo(desc, product, ver, orig string) []byte {
 func main() {
 	out := flag.String("o", "rsrc.syso", "output")
 	ico := flag.String("ico", "", "icon")
-	desc := flag.String("desc", "Hızlı İndir", "file description")
+	desc := flag.String("desc", "Personal Download Manager", "file description")
 	name := flag.String("name", "App", "manifest name")
 	ver := flag.String("ver", "1.0.0", "version")
-	orig := flag.String("orig", "HizliIndir.exe", "original file name")
+	orig := flag.String("orig", "PDM.exe", "original file name")
 	flag.Parse()
 	man := strings.NewReplacer("{{NAME}}", *name, "{{VER}}", *ver, "{{DESC}}", *desc).Replace(manifest)
 	mf := *out + ".manifest"
@@ -127,7 +127,7 @@ func main() {
 		Kind uint32
 		ID   uint16
 		Data []byte
-	}{16, 1, versionInfo(*desc, "Hızlı İndir", *ver, *orig)})
+	}{16, 1, versionInfo(*desc, "Personal Download Manager", *ver, *orig)})
 	// manifest gets ID 1, icon group ID 2
 	if err := rsrc.Embed(*out, "amd64", mf, *ico); err != nil {
 		log.Fatal(err)

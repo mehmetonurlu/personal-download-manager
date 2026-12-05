@@ -64,11 +64,11 @@ func ParseTorrentFile(b []byte) (*MetaInfo, error) {
 	d := &decoder{b: b}
 	v, err := d.value()
 	if err != nil {
-		return nil, errors.New("bu bir .torrent dosyası değil")
+		return nil, errors.New("this is not a .torrent file")
 	}
 	top, ok := v.(map[string]interface{})
 	if !ok || d.infoEnd <= d.infoStart {
-		return nil, errors.New("bu bir .torrent dosyası değil")
+		return nil, errors.New("this is not a .torrent file")
 	}
 	raw := b[d.infoStart:d.infoEnd]
 	info, err := ParseInfo(raw)
@@ -101,25 +101,25 @@ func ParseTorrentFile(b []byte) (*MetaInfo, error) {
 func ParseInfo(raw []byte) (*Info, error) {
 	v, err := bdecode(raw)
 	if err != nil {
-		return nil, errors.New("torrent bilgisi okunamadı")
+		return nil, errors.New("the torrent information could not be read")
 	}
 	d, ok := v.(map[string]interface{})
 	if !ok {
-		return nil, errors.New("torrent bilgisi okunamadı")
+		return nil, errors.New("the torrent information could not be read")
 	}
 	if ddict(d, "file tree") != nil && dstr(d, "pieces") == "" {
-		return nil, errors.New("bu torrent yalnızca BitTorrent v2 biçiminde, desteklenmiyor")
+		return nil, errors.New("this torrent is BitTorrent v2 only, which is not supported")
 	}
 	info := &Info{}
 	info.Name = pickUTF8(dstr(d, "name.utf-8"), dstr(d, "name"))
 	pl, _ := dint(d, "piece length")
 	if pl <= 0 || pl > 1<<28 {
-		return nil, errors.New("geçersiz parça boyu")
+		return nil, errors.New("invalid piece length")
 	}
 	info.PieceLength = pl
 	ps := dstr(d, "pieces")
 	if len(ps) == 0 || len(ps)%20 != 0 {
-		return nil, errors.New("geçersiz parça listesi")
+		return nil, errors.New("invalid piece list")
 	}
 	info.Pieces = make([][20]byte, len(ps)/20)
 	for i := range info.Pieces {
@@ -136,11 +136,11 @@ func ParseInfo(raw []byte) (*Info, error) {
 		for _, fv := range files {
 			fd, ok := fv.(map[string]interface{})
 			if !ok {
-				return nil, errors.New("geçersiz dosya listesi")
+				return nil, errors.New("invalid file list")
 			}
 			n, _ := dint(fd, "length")
 			if n < 0 {
-				return nil, errors.New("geçersiz dosya boyu")
+				return nil, errors.New("invalid file size")
 			}
 			pl := dlist(fd, "path.utf-8")
 			if pl == nil {
@@ -168,13 +168,13 @@ func ParseInfo(raw []byte) (*Info, error) {
 	} else {
 		n, _ := dint(d, "length")
 		if n < 0 {
-			return nil, errors.New("geçersiz dosya boyu")
+			return nil, errors.New("invalid file size")
 		}
 		info.Files = []File{{Path: safeName, Length: n}}
 		info.Length = n
 	}
 	if want := (info.Length + pl - 1) / pl; int64(len(info.Pieces)) != want {
-		return nil, fmt.Errorf("parça sayısı tutmuyor (%d / %d)", len(info.Pieces), want)
+		return nil, fmt.Errorf("piece count mismatch (%d / %d)", len(info.Pieces), want)
 	}
 	return info, nil
 }
@@ -245,11 +245,11 @@ func IsMagnet(s string) bool {
 func ParseMagnet(s string) (*MetaInfo, error) {
 	s = strings.TrimSpace(s)
 	if !IsMagnet(s) {
-		return nil, errors.New("magnet bağlantısı değil")
+		return nil, errors.New("not a magnet link")
 	}
 	q, err := url.ParseQuery(s[len("magnet:?"):])
 	if err != nil {
-		return nil, errors.New("magnet bağlantısı okunamadı")
+		return nil, errors.New("the magnet link could not be read")
 	}
 	m := &MetaInfo{}
 	found := false
@@ -269,7 +269,7 @@ func ParseMagnet(s string) (*MetaInfo, error) {
 				err = errors.New("bad hash")
 			}
 			if err != nil || len(b) != 20 {
-				return nil, errors.New("magnet bağlantısındaki torrent kimliği bozuk")
+				return nil, errors.New("the torrent ID in the magnet link is damaged")
 			}
 			copy(m.InfoHash[:], b)
 			found = true
@@ -279,9 +279,9 @@ func ParseMagnet(s string) (*MetaInfo, error) {
 	}
 	if !found {
 		if v2only {
-			return nil, errors.New("bu magnet yalnızca BitTorrent v2, desteklenmiyor")
+			return nil, errors.New("this magnet is BitTorrent v2 only, which is not supported")
 		}
-		return nil, errors.New("magnet bağlantısında torrent kimliği yok")
+		return nil, errors.New("the magnet link has no torrent ID")
 	}
 	m.Name = safeElem(q.Get("dn"))
 	seen := map[string]bool{}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"hizliindir/internal/torrent"
+	"pdm/internal/torrent"
 )
 
 // ---------- per-download speed limit ----------
@@ -35,7 +35,7 @@ func (m *Manager) SetLimit(ids []string, kb int) error {
 		kb = -1
 	}
 	if kb > 10_000_000 {
-		return errors.New("Bu sınır çok yüksek.")
+		return errors.New("That limit is too high.")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -66,11 +66,15 @@ func (m *Manager) applyLimitLocked(d *Download, j *job) {
 		j.tor.SetRateLimit(int64(effLimitKB(d, m.settings)) * 1024)
 		return
 	}
+	if j.nat != nil {
+		j.nat.SetRateLimit(int64(effLimitKB(d, m.settings)) * 1024) // the PDM engine changes it at once
+		return
+	}
 	if d.Status == StProcessing {
 		return // the data is already here: nothing left to limit
 	}
 	j.stopReason = "restart"
-	d.Phase = "Hız sınırı uygulanıyor…"
+	d.Phase = "Applying the speed limit…"
 	go j.kill()
 }
 
@@ -130,14 +134,14 @@ func finishStats(d *Download) {
 	}
 }
 
-// statSummary is the short "2 dk 13 sn · ort. 12,4 MB/s" line for the completion message.
+// statSummary is the short "2 min 13 s · avg 12.4 MB/s" line for the completion message.
 func statSummary(d *Download) string {
 	if d.ActiveMs <= 0 {
 		return ""
 	}
 	s := fmtDuration(d.ActiveMs + d.ProcMs)
 	if d.AvgSpeed > 0 {
-		s += " · ort. " + fmtSpeedTR(d.AvgSpeed)
+		s += " · avg " + fmtSpeedTR(d.AvgSpeed)
 	}
 	return s
 }
@@ -146,16 +150,16 @@ func fmtDuration(ms int64) string {
 	sec := (ms + 500) / 1000
 	switch {
 	case sec < 1:
-		return "1 sn'den kısa"
+		return "under 1 s"
 	case sec < 60:
-		return fmt.Sprintf("%d sn", sec)
+		return fmt.Sprintf("%d s", sec)
 	case sec < 3600:
 		if sec%60 == 0 {
-			return fmt.Sprintf("%d dk", sec/60)
+			return fmt.Sprintf("%d min", sec/60)
 		}
-		return fmt.Sprintf("%d dk %d sn", sec/60, sec%60)
+		return fmt.Sprintf("%d min %d s", sec/60, sec%60)
 	}
-	return fmt.Sprintf("%d sa %d dk", sec/3600, (sec%3600)/60)
+	return fmt.Sprintf("%d h %d min", sec/3600, (sec%3600)/60)
 }
 
 func fmtSpeedTR(bps float64) string {
@@ -193,10 +197,10 @@ func (m *Manager) torrentOf(id string) (*Download, *job, error) {
 	defer m.mu.Unlock()
 	d := m.downloads[id]
 	if d == nil {
-		return nil, nil, errors.New("İndirme bulunamadı.")
+		return nil, nil, errors.New("Download not found.")
 	}
 	if d.Kind != "torrent" {
-		return nil, nil, errors.New("Bu bir torrent indirmesi değil.")
+		return nil, nil, errors.New("This is not a torrent download.")
 	}
 	return d, m.jobs[id], nil
 }
@@ -257,7 +261,7 @@ func ParseTrackerText(text string) (valid []string, invalid []string) {
 // again after a restart) and a running download starts asking them right away.
 func (m *Manager) AddTrackers(id string, list []string) (int, error) {
 	if len(list) == 0 {
-		return 0, errors.New("Geçerli bir izleyici adresi bulunamadı.")
+		return 0, errors.New("No valid tracker address found.")
 	}
 	d, _, err := m.torrentOf(id)
 	if err != nil {
@@ -313,6 +317,22 @@ func (s *Server) hLimit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+func (s *Server) hRelink(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID  string `json:"id"`
+		URL string `json:"url"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	if err := s.M.Relink(req.ID, req.URL); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 func (s *Server) hTrackers(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
@@ -344,7 +364,7 @@ func (s *Server) hTrackersAdd(w http.ResponseWriter, r *http.Request) {
 		valid = append(valid, PublicTrackers...)
 	}
 	if len(valid) == 0 && len(invalid) > 0 {
-		writeErr(w, fmt.Errorf("Bu adresler izleyici değil: %s (http://, https:// ya da udp:// ile başlamalı)", strings.Join(firstN(invalid, 3), ", ")))
+		writeErr(w, fmt.Errorf("These are not tracker addresses: %s (they must start with http://, https:// or udp://)", strings.Join(firstN(invalid, 3), ", ")))
 		return
 	}
 	n, err := s.M.AddTrackers(req.ID, valid)

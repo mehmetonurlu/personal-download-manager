@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	AppKey       = "HizliIndir"
-	Protocol     = "hizliindir"
-	DisplayName  = "Hızlı İndir"
+	AppKey       = "PDM"
+	Protocol     = "pdm"
+	DisplayName  = "Personal Download Manager"
 	runKey       = `Software\Microsoft\Windows\CurrentVersion\Run`
 	uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + AppKey
 )

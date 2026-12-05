@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <style>
@@ -66,58 +66,58 @@
 <body>
 <aside>
   <svg class="logo" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="16" fill="#fff" fill-opacity=".16"/><g stroke="#fff" stroke-linecap="round" stroke-width="3.6" opacity=".75"><path d="M10.5 19h12"/><path d="M13.5 26.5h10"/><path d="M17 34h5"/></g><path d="M31.5 11.5h9v21h8.3L36 46.5 23.2 32.5h8.3z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><rect x="20" y="50" width="32" height="5.2" rx="2.6" fill="#fff"/></svg>
-  <h1>Hızlı İndir</h1>
-  <p>Videolar ve dosyalar için<br>hızlı indirme yöneticisi</p>
+  <h1>PDM</h1>
+  <p>Personal Download Manager<br>for videos and files</p>
   <div class="steps">
-    <div class="st on" data-s="0"><i>1</i>Hoş geldin</div>
-    <div class="st" data-s="1"><i>2</i>Ayarlar</div>
-    <div class="st" data-s="2"><i>3</i>Kurulum</div>
-    <div class="st" data-s="3"><i>4</i>Bitti</div>
+    <div class="st on" data-s="0"><i>1</i>Welcome</div>
+    <div class="st" data-s="1"><i>2</i>Options</div>
+    <div class="st" data-s="2"><i>3</i>Install</div>
+    <div class="st" data-s="3"><i>4</i>Done</div>
   </div>
   <div class="ver" id="ver"></div>
 </aside>
 <main>
   <section class="page on" data-p="0">
-    <h2 id="wTitle">Kuruluma hoş geldin</h2>
-    <p class="sub" id="wSub">Birkaç adımda Hızlı İndir'i bilgisayarına kuracağız.</p>
+    <h2 id="wTitle">Welcome to the setup</h2>
+    <p class="sub" id="wSub">In a few steps, Personal Download Manager will be installed on your computer.</p>
     <div class="feat">
-      <div><svg viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg><div><b>Çok bağlantılı hızlı indirme</b><span>Dosyalar IDM gibi parçalara bölünüp aynı anda iner.</span></div></div>
-      <div><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></svg><div><b>1000'den fazla siteden video</b><span>YouTube, Instagram, TikTok, X, Facebook… 4K'ya kadar ya da MP3 olarak.</span></div></div>
-      <div><svg viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h4v4h-1.5a2 2 0 1 0 0 4H18v4h-4v-1.5a2 2 0 1 0-4 0V18H6v-4h1.5a2 2 0 1 0 0-4H6V6h4z"/></svg><div><b>Tarayıcı eklentisi</b><span>Chrome, Edge, Brave, Opera, Vivaldi'de videoların üstüne İndir düğmesi.</span></div></div>
+      <div><svg viewBox="0 0 24 24"><path d="M13 3L4 14h7l-1 7 9-11h-7z"/></svg><div><b>Fast multi-connection downloads</b><span>Files are split into pieces that download at the same time, with auto boost.</span></div></div>
+      <div><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></svg><div><b>Videos from 1000+ sites</b><span>YouTube, Instagram, TikTok, X, Facebook… up to 4K, or as MP3.</span></div></div>
+      <div><svg viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 1 1 4 0V6h4v4h-1.5a2 2 0 1 0 0 4H18v4h-4v-1.5a2 2 0 1 0-4 0V18H6v-4h1.5a2 2 0 1 0 0-4H6V6h4z"/></svg><div><b>Browser extension</b><span>A download button on videos in Chrome, Edge, Brave, Opera and Vivaldi.</span></div></div>
     </div>
-    <div class="foot"><button class="out" onclick="cancelSetup()">İptal</button><button class="pri" onclick="go(1)">İleri</button></div>
+    <div class="foot"><button class="out" onclick="cancelSetup()">Cancel</button><button class="pri" onclick="go(1)">Next</button></div>
   </section>
 
   <section class="page" data-p="1">
-    <h2>Kurulum ayarları</h2>
-    <p class="sub">Yönetici izni gerekmez; program yalnızca senin kullanıcı hesabına kurulur.</p>
-    <div class="lbl">Kurulum klasörü</div>
-    <div class="path"><div id="dir"></div><button class="out" onclick="pick()">Değiştir</button></div>
-    <label class="chk"><input type="checkbox" id="oDesk" checked><div><b>Masaüstüne kısayol oluştur</b></div></label>
-    <label class="chk"><input type="checkbox" id="oAuto" checked><div><b>Windows açılışında arka planda başlat</b><span>Eklentiden gelen videoları anında yakalar. Sonradan Tercihler'den kapatabilirsin.</span></div></label>
-    <label class="chk"><input type="checkbox" id="oComp" checked><div><b>Ek bileşenleri şimdi indir (~135 MB)</b><span>FFmpeg ve Deno: YouTube'da tüm kaliteler ve MP3 dönüştürme için gerekli. İşaretlemezsen program ilk açılışta indirir.</span></div></label>
-    <div class="foot"><button class="out" onclick="go(0)">Geri</button><button class="pri" id="bInstall" onclick="startInstall()">Kur</button></div>
+    <h2>Setup options</h2>
+    <p class="sub">No administrator rights needed; the app is installed for your user account only.</p>
+    <div class="lbl">Install folder</div>
+    <div class="path"><div id="dir"></div><button class="out" onclick="pick()">Change</button></div>
+    <label class="chk"><input type="checkbox" id="oDesk" checked><div><b>Create a desktop shortcut</b></div></label>
+    <label class="chk"><input type="checkbox" id="oAuto" checked><div><b>Start in the background with Windows</b><span>Catches videos from the extension right away. You can turn this off later in Preferences.</span></div></label>
+    <label class="chk"><input type="checkbox" id="oComp" checked><div><b>Download extra components now (~135 MB)</b><span>FFmpeg and Deno: needed for every YouTube quality and for MP3 conversion. If you leave this off, the app downloads them the first time it starts.</span></div></label>
+    <div class="foot"><button class="out" onclick="go(0)">Back</button><button class="pri" id="bInstall" onclick="startInstall()">Install</button></div>
   </section>
 
   <section class="page" data-p="2">
-    <h2>Kuruluyor…</h2>
-    <p class="sub">Bu birkaç dakika sürebilir, internet hızına bağlı.</p>
-    <div class="prog"><div class="bar"><i id="bar"></i></div><div class="ptxt"><span id="ptxt">Hazırlanıyor…</span><span id="ppct">0%</span></div></div>
+    <h2>Installing…</h2>
+    <p class="sub">This can take a few minutes, depending on your connection.</p>
+    <div class="prog"><div class="bar"><i id="bar"></i></div><div class="ptxt"><span id="ptxt">Preparing…</span><span id="ppct">0%</span></div></div>
     <div class="log" id="log"></div>
     <div class="err" id="err"></div>
-    <div class="foot"><button class="out" id="bClose2" onclick="closeSetup()" style="display:none">Kapat</button></div>
+    <div class="foot"><button class="out" id="bClose2" onclick="closeSetup()" style="display:none">Close</button></div>
   </section>
 
   <section class="page" data-p="3">
     <div class="fin">
       <div class="big"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
-      <h2>Hızlı İndir hazır!</h2>
-      <p class="sub" style="margin:0">Programı Başlat menüsünden ya da masaüstündeki simgeden açabilirsin.</p>
-      <div class="tip"><b>Sonraki adım:</b> Programda <b>Tercihler → Tarayıcı eklentileri</b>'ne gir ve kullandığın tarayıcının yanındaki <b>Eklentiyi kur</b>'a bas. Videoların üstünde İndir düğmesi çıkacak.</div>
+      <h2>PDM is ready!</h2>
+      <p class="sub" style="margin:0">Open it from the Start menu or the desktop icon.</p>
+      <div class="tip"><b>Next step:</b> in the app, go to <b>Preferences → Browser extensions</b> and click <b>Install extension</b> next to your browser. A download button will appear on videos.</div>
       <div class="tip" id="warnTip" style="display:none"></div>
     </div>
-    <label class="chk" style="justify-content:center;border:0;margin-top:8px"><input type="checkbox" id="oLaunch" checked><div><b>Hızlı İndir'i şimdi başlat</b></div></label>
-    <div class="foot"><button class="pri" onclick="finish()">Bitir</button></div>
+    <label class="chk" style="justify-content:center;border:0;margin-top:8px"><input type="checkbox" id="oLaunch" checked><div><b>Start PDM now</b></div></label>
+    <div class="foot"><button class="pri" onclick="finish()">Finish</button></div>
   </section>
 </main>
 <script>
@@ -132,12 +132,16 @@
     info = await window.setupInfo();
     dir = info.dir;
     $('dir').textContent = dir;
-    $('ver').textContent = 'Sürüm ' + info.version;
+    $('ver').textContent = 'Version ' + info.version;
     if (info.existing) {
-      $('wTitle').textContent = 'Hızlı İndir güncellenecek';
-      $('wSub').textContent = 'Bilgisayarında zaten kurulu. Ayarların ve indirme listen korunur.';
-      $('bInstall').textContent = 'Güncelle';
-      $('oComp').closest('label').querySelector('b').textContent = 'Eksik bileşenleri şimdi indir';
+      $('wTitle').textContent = 'PDM will be updated';
+      $('wSub').textContent = 'It is already installed. Your settings and download list are kept.' + (info.legacy ? ' (Hızlı İndir is now called PDM.)' : '');
+      $('bInstall').textContent = 'Update';
+      $('oComp').closest('label').querySelector('b').textContent = 'Download missing components now';
+    }
+    if (info.legacy) {
+      $('warnTip').style.display = 'block';
+      $('warnTip').innerHTML = '<b>Browser extension:</b> restart your browser once, so the Hızlı İndir extension is replaced by the PDM extension.';
     }
   }
   function pick() { window.pickDir(dir); }
@@ -154,11 +158,11 @@
     el.className = state; el.textContent = text;
   }
   function installDone(warn) {
-    if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = '<b>Not:</b> ' + warn; }
+    if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = ($('warnTip').innerHTML ? $('warnTip').innerHTML + '<br>' : '') + '<b>Note:</b> ' + warn; }
     setTimeout(() => go(3), 500);
   }
   function installFailed(msg) {
-    $('err').textContent = 'Kurulum tamamlanamadı: ' + msg;
+    $('err').textContent = 'Setup could not finish: ' + msg;
     $('bClose2').style.display = '';
   }
   function finish() { window.finishSetup($('oLaunch').checked); }

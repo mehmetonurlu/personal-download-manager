@@ -14,7 +14,7 @@ const progressPrefix = "HZ|"
 
 func outputTemplate(d *Download) string {
 	if d.Playlist {
-		return "%(playlist_title,playlist_id|Liste).100B/%(playlist_index|0)03d - %(title).150B.%(ext)s"
+		return "%(playlist_title,playlist_id|Playlist).100B/%(playlist_index|0)03d - %(title).150B.%(ext)s"
 	}
 	if d.FileName != "" {
 		name := strings.ReplaceAll(SanitizeFileName(d.FileName), "%", "%%")
@@ -149,7 +149,7 @@ func SanitizeFileName(s string) string {
 		}
 	}
 	if s == "" {
-		s = "indirme"
+		s = "download"
 	}
 	base := s
 	if i := strings.IndexByte(base, '.'); i >= 0 {
@@ -388,7 +388,7 @@ func (p *progressParser) handleLine(d *Download, line string) (changed bool, log
 		d.addTemp(dest)
 		if subExts[strings.ToLower(filepath.Ext(dest))] {
 			p.inSubs = true
-			d.Phase, d.Status = "Altyazı indiriliyor", StDownloading
+			d.Phase, d.Status = "Downloading subtitles", StDownloading
 			return true, line
 		}
 		p.inSubs = false
@@ -413,22 +413,22 @@ func (p *progressParser) handleLine(d *Download, line string) (changed bool, log
 		return true, line
 	}
 	if strings.HasPrefix(line, "[EmbedSubtitle]") {
-		d.Status, d.Phase = StProcessing, "Altyazı ekleniyor…"
+		d.Status, d.Phase = StProcessing, "Embedding subtitles…"
 		return true, line
 	}
 	if strings.HasPrefix(line, "[Merger]") {
-		d.Status, d.Phase = StProcessing, "Görüntü ve ses birleştiriliyor…"
+		d.Status, d.Phase = StProcessing, "Merging video and audio…"
 		if i := strings.Index(line, "into \""); i >= 0 {
 			d.FilePath = strings.TrimSuffix(line[i+6:], "\"")
 		}
 		return true, line
 	}
 	if strings.HasPrefix(line, "[ExtractAudio]") {
-		d.Status, d.Phase = StProcessing, "MP3'e dönüştürülüyor…"
+		d.Status, d.Phase = StProcessing, "Converting to MP3…"
 		return true, line
 	}
 	if strings.HasPrefix(line, "[Fixup") || strings.HasPrefix(line, "[VideoRemuxer]") || strings.HasPrefix(line, "[VideoConvertor]") {
-		d.Status, d.Phase = StProcessing, "Dosya düzenleniyor…"
+		d.Status, d.Phase = StProcessing, "Finishing the file…"
 		return true, line
 	}
 	if strings.HasPrefix(line, "ERROR:") {
@@ -446,17 +446,17 @@ func (p *progressParser) handleLine(d *Download, line string) (changed bool, log
 
 func phaseLabel(d *Download) string {
 	if d.Mode == "audio" {
-		return "Ses indiriliyor"
+		return "Downloading audio"
 	}
 	if d.PhaseCount >= 2 {
 		if d.PhaseIndex == 1 {
-			return "Görüntü indiriliyor"
+			return "Downloading video"
 		}
 		if d.PhaseIndex == 2 {
-			return "Ses indiriliyor"
+			return "Downloading audio"
 		}
 	}
-	return "İndiriliyor"
+	return "Downloading"
 }
 
 func (p *progressParser) recompute(d *Download) {
@@ -518,27 +518,27 @@ func FriendlyError(msg string) string {
 	l := strings.ToLower(msg)
 	switch {
 	case strings.Contains(l, "unsupported url"):
-		return "Bu sayfada indirilebilir video bulunamadı."
+		return "No downloadable video was found on this page."
 	case strings.Contains(l, "private video"):
-		return "Bu video gizli, indirilemiyor."
+		return "This video is private and cannot be downloaded."
 	case strings.Contains(l, "confirm your age") || strings.Contains(l, "age-restricted"):
-		return "Yaş doğrulaması gerekiyor. Videoyu tarayıcıdan, eklentiyle indirmeyi dene (oturum bilgisi gerekir)."
+		return "Age verification is required. Try downloading it from the browser with the extension (your sign-in is needed)."
 	case strings.Contains(l, "not a bot"):
-		return "YouTube bot doğrulaması istedi. Birkaç dakika sonra tekrar dene ya da eklentiyle indir."
+		return "YouTube asked for bot verification. Try again in a few minutes or download with the extension."
 	case strings.Contains(l, "video unavailable") || strings.Contains(l, "this video is not available"):
-		return "Video kullanılamıyor (kaldırılmış ya da bölgende engelli olabilir)."
+		return "The video is unavailable (it may have been removed or blocked in your region)."
 	case strings.Contains(l, "drm"):
-		return "Bu video DRM ile korunuyor, indirilemez."
+		return "This video is DRM-protected and cannot be downloaded."
 	case strings.Contains(l, "login") || strings.Contains(l, "log in") || strings.Contains(l, "sign in"):
-		return "Bu içerik için giriş yapmak gerekiyor. Eklentiyle (tarayıcıdan) indirmeyi dene."
+		return "You need to sign in for this content. Try downloading it with the extension (from the browser)."
 	case strings.Contains(l, "http error 403"):
-		return "Sunucu erişimi reddetti (403). Tekrar dene ya da eklentiyle indir."
+		return "The server refused access (403). Try again or download with the extension."
 	case strings.Contains(l, "http error 404"):
-		return "Dosya bulunamadı (404)."
+		return "File not found (404)."
 	case strings.Contains(l, "unable to download") && strings.Contains(l, "getaddrinfo"):
-		return "İnternet bağlantısı yok gibi görünüyor."
+		return "There seems to be no internet connection."
 	case strings.Contains(l, "ffmpeg") && strings.Contains(l, "not found"):
-		return "FFmpeg bulunamadı. Tercihler > Bileşenler'den kurabilirsin."
+		return "FFmpeg not found. You can install it in Preferences > Components."
 	}
 	if len(msg) > 300 {
 		msg = msg[:300] + "…"

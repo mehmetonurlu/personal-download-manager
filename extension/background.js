@@ -1,5 +1,5 @@
 'use strict';
-// Hızlı İndir — arka plan
+// Personal Download Manager (PDM) — background
 
 const PORTS = Array.from({ length: 10 }, (_, i) => 41730 + i);
 let cfg = null;
@@ -32,7 +32,7 @@ async function sessionSet(obj) {
 function headers(c, json) {
   const h = {};
   if (json) h['Content-Type'] = 'application/json';
-  if (c && c.key) h['X-HZ-Key'] = c.key;
+  if (c && c.key) h['X-PDM-Key'] = c.key;
   return h;
 }
 
@@ -46,7 +46,7 @@ async function saveTheme(j) {
   } catch (_) { /* ignore */ }
 }
 
-let torrentOn = true; // "Magnet ve .torrent dosyalarını Hızlı İndir açsın" in the program
+let torrentOn = true; // "Open magnet links and .torrent files with PDM" in the app
 
 async function ping(port, c) {
   const ctl = new AbortController();
@@ -54,7 +54,7 @@ async function ping(port, c) {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/api/ping?browser=${encodeURIComponent(c.browser)}`, { signal: ctl.signal, cache: 'no-store', headers: headers(c) });
     const j = await r.json();
-    if (j && j.app === 'hizliindir') { saveTheme(j); torrentOn = j.torrent !== false; return true; }
+    if (j && j.app === 'pdm') { saveTheme(j); torrentOn = j.torrent !== false; return true; }
     return false;
   } catch (_) {
     return false;
@@ -118,24 +118,24 @@ async function sendToApp(req, tabId) {
       return { ok: true, quick: !!j.quick };
     } catch (_) { /* fall through to protocol */ }
   }
-  // The app is not running: start it through the hizliindir:// protocol.
+  // The app is not running: start it through the pdm:// protocol.
   const q = new URLSearchParams({ url: payload.pageUrl, media: payload.mediaUrl, title: payload.title, referer: payload.referer, browser: c.browser });
-  const link = 'hizliindir://add?' + q.toString();
+  const link = 'pdm://add?' + q.toString();
   try {
     if (tabId != null && tabId >= 0) await chrome.tabs.update(tabId, { url: link });
     else await chrome.tabs.create({ url: link });
     return { ok: true, launched: true };
   } catch (_) {
-    return { ok: false, error: 'Hızlı İndir programı açık değil.' };
+    return { ok: false, error: 'PDM is not running.' };
   }
 }
 
 // ---------- context menu ----------
 function setupMenus() {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'hz-media', title: 'Bu videoyu Hızlı İndir ile indir', contexts: ['video', 'audio'] });
-    chrome.contextMenus.create({ id: 'hz-link', title: 'Bağlantıyı Hızlı İndir ile indir', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'hz-page', title: 'Bu sayfadaki videoyu Hızlı İndir ile indir', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'hz-media', title: 'Download this video with PDM', contexts: ['video', 'audio'] });
+    chrome.contextMenus.create({ id: 'hz-link', title: 'Download link with PDM', contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'hz-page', title: 'Download the video on this page with PDM', contexts: ['page'] });
   });
 }
 
@@ -180,7 +180,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try { await post(port, '/api/show', {}); } catch (_) { /* ignore */ }
       } else {
         // start the app through its protocol, then close the helper tab
-        const t = await chrome.tabs.create({ url: 'hizliindir://open', active: false });
+        const t = await chrome.tabs.create({ url: 'pdm://open', active: false });
         setTimeout(() => chrome.tabs.remove(t.id).catch(() => {}), 4000);
       }
       sendResponse({ ok: true });
@@ -225,7 +225,7 @@ chrome.webRequest.onResponseStarted.addListener(
     let type = 'Video';
     if (/\.m3u8|mpegurl/i.test(d.url + ct)) type = 'HLS';
     else if (/\.mpd|dash\+xml/i.test(d.url + ct)) type = 'DASH';
-    else if (/^audio\//.test(ct) || /\.(mp3|m4a|ogg|wav)(\?|$)/i.test(d.url)) type = 'Ses';
+    else if (/^audio\//.test(ct) || /\.(mp3|m4a|ogg|wav)(\?|$)/i.test(d.url)) type = 'Audio';
     else { const m = d.url.match(/\.(mp4|webm|mkv|mov|m4v|flv)(\?|#|$)/i); if (m) type = m[1].toUpperCase(); }
     const key = 'tab_' + d.tabId;
     const list = (await sessionGet(key)) || [];
@@ -250,7 +250,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 });
 chrome.tabs.onRemoved.addListener((tabId) => { try { chrome.storage.session.remove('tab_' + tabId); } catch (_) { /* ignore */ } });
 
-// ---------- browser downloads → Hızlı İndir (IDM gibi) ----------
+// ---------- browser downloads → PDM ----------
 // Chrome asks extensions for a file name *before* it shows the "Save as" window.
 // We decide right there: if the app takes the file, the browser download is cancelled
 // and no window ever appears. Otherwise suggest() lets the browser continue untouched.
@@ -277,7 +277,7 @@ async function takeOver(item) {
   if (/^https?:\/\/(127\.0\.0\.1|localhost)([:/]|$)/i.test(url)) return false;
 
   const port = await findApp();
-  if (!port) return false; // program kapalı: tarayıcı indirsin
+  if (!port) return false; // the app is closed: let the browser download it
 
   const c = await config();
   const info = {
@@ -295,14 +295,14 @@ async function takeOver(item) {
 
   try { await chrome.downloads.cancel(item.id); } catch (_) { return false; }
   const [now] = await chrome.downloads.search({ id: item.id });
-  if (now && now.state === 'complete') return false; // olmaması gerekir ama ikinci kopyayı önle
+  if (now && now.state === 'complete') return false; // should not happen, but never download it twice
   try { await chrome.downloads.erase({ id: item.id }); } catch (_) { /* ignore */ }
 
   info.cookies = await cookiesFor(url);
   try {
     await post(port, '/api/ext/download', info);
   } catch (_) {
-    // program son anda cevap vermedi: dosya kaybolmasın, tarayıcıda yeniden başlat
+    // the app did not answer at the last moment: restart it in the browser so the file is not lost
     chrome.downloads.download({ url });
   }
   return true;

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// ---------- scheduler ("Zamanlayıcı") ----------
+// ---------- scheduler ("Scheduler") ----------
 //
 // Downloads marked Scheduled only run inside the daily time window
 // (SchedStart–SchedStop, optionally on selected weekdays). When the window
@@ -81,7 +81,7 @@ func (m *Manager) enforceScheduleLocked() {
 	for id, j := range m.jobs {
 		if d := m.downloads[id]; d != nil && d.Scheduled && j.stopReason == "" {
 			j.stopReason = "sched"
-			d.Phase = "Zamanlayıcı bekleniyor…"
+			d.Phase = "Waiting for the scheduler…"
 			m.publishLocked(d)
 			go j.kill()
 		}
@@ -110,14 +110,14 @@ func (m *Manager) scheduler() {
 		m.mu.Unlock()
 		if opened {
 			if waiting > 0 {
-				m.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Zamanlayıcı: zamanlanmış indirmeler başlıyor."})
+				m.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Scheduler: scheduled downloads are starting."})
 			}
 			m.schedule()
 		}
 	}
 }
 
-// ---------- "Bitince" (after all downloads finish) ----------
+// ---------- "When done" (after all downloads finish) ----------
 
 // AfterDone returns the current choice: "" | "sleep" | "shutdown".
 func (m *Manager) AfterDone() string {
@@ -157,7 +157,7 @@ func (m *Manager) allDoneLocked() bool {
 var powerCountdown = 60 * time.Second // a variable only so tests can shorten it
 
 // notePowerLocked is called when a download ends for good (finished or failed): once nothing
-// is left running or waiting, the "Bitince" countdown starts. Caller holds m.mu.
+// is left running or waiting, the "When done" countdown starts. Caller holds m.mu.
 func (m *Manager) notePowerLocked() {
 	if m.afterDone == "" {
 		return
@@ -206,9 +206,9 @@ func (m *Manager) startPowerCountdownLocked() {
 		m.Save(true)
 		if m.platform != nil {
 			if err := m.platform.Power(action); err != nil {
-				msg := "Bilgisayar uyku moduna alınamadı: "
+				msg := "The computer could not be put to sleep: "
 				if action == "shutdown" {
-					msg = "Bilgisayar kapatılamadı: "
+					msg = "The computer could not be shut down: "
 				}
 				m.Broker.Publish("toast", map[string]string{"kind": "error", "msg": msg + err.Error()})
 			}
@@ -220,12 +220,12 @@ func (m *Manager) startPowerCountdownLocked() {
 	if m.platform != nil {
 		go func() {
 			m.platform.ShowWindow()
-			m.platform.Notify("İndirmeler bitti", "Bilgisayar 60 saniye içinde "+powerName(action)+". İptal etmek için programı aç.")
+			m.platform.Notify("Downloads finished", "The computer will "+powerName(action)+" in 60 seconds. Open the app to cancel.")
 		}()
 	}
 }
 
-// CancelPower stops a running countdown (the user pressed "İptal").
+// CancelPower stops a running countdown (the user pressed "Cancel").
 func (m *Manager) CancelPower() bool {
 	m.mu.Lock()
 	ok := m.cancelPowerLocked()
@@ -250,7 +250,7 @@ func (m *Manager) cancelPowerLocked() bool {
 
 func powerName(a string) string {
 	if a == "shutdown" {
-		return "kapatılacak"
+		return "shut down"
 	}
-	return "uyku moduna geçecek"
+	return "go to sleep"
 }

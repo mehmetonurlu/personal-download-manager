@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <style>
@@ -49,17 +49,17 @@
 <body>
 <header>
   <img src="icons/48.png" alt="">
-  <div><b>Hızlı İndir</b><div class="st"><span class="dot" id="dot"></span><span id="st">Kontrol ediliyor…</span></div></div>
+  <div><b>PDM</b><div class="st"><span class="dot" id="dot"></span><span id="st">Checking…</span></div></div>
 </header>
 <main>
-  <button class="big" id="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Bu sayfadaki videoyu indir</button>
-  <label class="cap off" id="capRow"><div><b>Tarayıcı indirmelerini yakala</b><span>Dosyalar tarayıcı yerine Hızlı İndir ile iner</span></div>
+  <button class="big" id="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download the video on this page</button>
+  <label class="cap off" id="capRow"><div><b>Catch browser downloads</b><span>Files download with PDM instead of the browser</span></div>
     <span class="sw"><input type="checkbox" id="cap" disabled><i></i></span></label>
   <div class="msg" id="msg"></div>
-  <h4>Sayfada yakalanan medyalar</h4>
-  <div class="list" id="list"><div class="empty">Henüz bir şey yakalanmadı. Videoyu oynatmayı dene.</div></div>
+  <h4>Media found on this page</h4>
+  <div class="list" id="list"><div class="empty">Nothing found yet. Try playing the video.</div></div>
 </main>
-<footer><div class="links"><button class="link" id="open">Programı aç</button><button class="link" id="resetPos" title="Videoların üstündeki indirme düğmesini bu sitede tekrar üst ortaya alır">Düğme konumunu sıfırla</button></div><span class="sz" id="ver"></span></footer>
+<footer><div class="links"><button class="link" id="open">Open PDM</button><button class="link" id="resetPos" title="Moves the download button on videos back to the top centre on this site">Reset button position</button></div><span class="sz" id="ver"></span></footer>
 <script src="popup.js"></script>
 </body>
 </html>

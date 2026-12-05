@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Palette is a colour theme the user can pick in Tercihler > Görünüm.
+// Palette is a colour theme the user can pick in Preferences > Appearance.
 // The interface and the browser extension both take their colours from here.
 type Palette struct {
 	ID      string `json:"id"`
@@ -21,9 +21,9 @@ type Palette struct {
 var Palettes = []Palette{
 	{"blue", "Okyanus", "#3b82f6", "#06b6d4"},
 	{"purple", "Gece Moru", "#8b5cf6", "#d946ef"},
-	{"green", "Zümrüt", "#10b981", "#84cc16"},
+	{"green", "Emerald", "#10b981", "#84cc16"},
 	{"teal", "Turkuaz", "#14b8a6", "#22d3ee"},
-	{"orange", "Gün Batımı", "#f97316", "#f59e0b"},
+	{"orange", "Sunset", "#f97316", "#f59e0b"},
 	{"pink", "Pembe", "#ec4899", "#f43f5e"},
 	{"red", "Kor", "#ef4444", "#f97316"},
 	{"gray", "Grafit", "#64748b", "#94a3b8"},
@@ -134,7 +134,7 @@ func cleanLangs(s string) string {
 		}
 	}
 	if len(out) == 0 {
-		return "tr,en"
+		return "en"
 	}
 	return strings.Join(out, ",")
 }

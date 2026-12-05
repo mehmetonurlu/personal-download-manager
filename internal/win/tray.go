@@ -95,7 +95,7 @@ func NewTray(iconID int, tip string) *Tray {
 	lg, _, _ := pGetSystemMetrics.Call(11) // SM_CXICON
 	t.icon = loadIcon(iconID, int(sm))
 	t.bigIcn = loadIcon(iconID, int(lg))
-	cls := u("HizliIndirTray")
+	cls := u("PDMTray")
 	wc := wndClassEx{
 		CbSize:        uint32(unsafe.Sizeof(wndClassEx{})),
 		LpfnWndProc:   windows.NewCallback(trayProc),
@@ -103,7 +103,7 @@ func NewTray(iconID int, tip string) *Tray {
 		LpszClassName: cls,
 	}
 	pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
-	t.hwnd, _, _ = pCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(u("Hızlı İndir Tepsi"))), 0, 0, 0, 0, 0, 0, 0, ModuleHandle(), 0)
+	t.hwnd, _, _ = pCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(u("PDM Tray"))), 0, 0, 0, 0, 0, 0, 0, ModuleHandle(), 0)
 	t.taskbarMsg, _, _ = pRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(u("TaskbarCreated"))))
 	theTray = t
 	t.add()
@@ -124,7 +124,7 @@ func (t *Tray) add() {
 	t.added = r != 0
 }
 
-// SetTip updates the hover text (e.g. "2 indirme · 5 MB/s").
+// SetTip updates the hover text (e.g. "2 downloading · 5 MB/s").
 func (t *Tray) SetTip(tip string) {
 	if t == nil || tip == t.tip {
 		return

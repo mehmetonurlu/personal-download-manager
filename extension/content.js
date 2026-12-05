@@ -1,9 +1,9 @@
 'use strict';
-// Hızlı İndir — videoların üstüne indirme düğmesi
-//  • varsayılan yer: videonun üst ortası
-//  • sürüklenebilir; bırakılan yer site bazında hatırlanır (popup'tan sıfırlanır)
-//  • fare videonun üstündeyken Alt+D ile de indirilir
-//  • renkleri programda seçili temadan gelir
+// PDM — a download button on videos
+//  • default place: top centre of the video
+//  • draggable; the place is remembered per site (reset from the popup)
+//  • Alt+D downloads while the mouse is over a video
+//  • the colours come from the theme chosen in the app
 
 (() => {
   if (window.__hizliIndir) return;
@@ -18,7 +18,7 @@
     err: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
     wait: SVG('<path d="M12 3a9 9 0 1 0 9 9" class="spin"/>'),
   };
-  const TIP = 'İndir (Alt+D) — sürükleyerek yerini değiştirebilirsin';
+  const TIP = 'Download with PDM (Alt+D) — drag to move it';
 
   let host = null, root = null, btn = null, current = null, hideT = null, resetT = null, last = 0;
   let pos = null;            // {fx, fy}: button centre relative to the video (0…1), null = top centre
@@ -216,18 +216,18 @@
     if (!v) return;
     let mediaUrl = v.currentSrc || v.src || '';
     if (!/^https?:/i.test(mediaUrl)) mediaUrl = '';
-    feedback('wait', 'Gönderiliyor…', 0);
+    feedback('wait', 'Sending…', 0);
     try {
       chrome.runtime.sendMessage(
         { type: 'download', pageUrl: location.href, mediaUrl, title: document.title, referer: location.href },
         (res) => {
-          if (chrome.runtime.lastError || !res) { feedback('err', 'Eklentiyi yenile'); return; }
-          if (res.ok) feedback('ok', res.launched ? 'Program açılıyor…' : res.quick ? 'Kuyruğa eklendi' : 'Programa gönderildi');
-          else feedback('err', res.error || 'Gönderilemedi');
+          if (chrome.runtime.lastError || !res) { feedback('err', 'Reload the extension'); return; }
+          if (res.ok) feedback('ok', res.launched ? 'Opening PDM…' : res.quick ? 'Added to the queue' : 'Sent to PDM');
+          else feedback('err', res.error || 'Could not send');
         },
       );
     } catch (_) {
-      feedback('err', 'Sayfayı yenile');
+      feedback('err', 'Reload the page');
     }
   }
 
@@ -255,7 +255,7 @@
     download(v);
   }, true);
 
-  // magnet links open in Hızlı İndir (when the program is running and the option is on)
+  // magnet links open in PDM (when the program is running and the option is on)
   document.addEventListener('click', (e) => {
     // only real clicks; links a page "clicks" by script open the normal way
     if (!e.isTrusted || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;

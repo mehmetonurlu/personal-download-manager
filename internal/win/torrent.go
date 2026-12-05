@@ -16,9 +16,9 @@ import (
 var pSHChangeNotify = shell32.NewProc("SHChangeNotify")
 
 const (
-	torrentProgID = "HizliIndir.torrent"
-	magnetProgID  = "HizliIndir.magnet"
-	capsKey       = `Software\HizliIndir\Capabilities`
+	torrentProgID = "PDM.torrent"
+	magnetProgID  = "PDM.magnet"
+	capsKey       = `Software\PDM\Capabilities`
 )
 
 func setDefault(path, value string) error {
@@ -51,7 +51,7 @@ func ours(cmd, exe string) bool {
 	return exe != "" && strings.Contains(strings.ToLower(cmd), strings.ToLower(filepath.Base(exe)))
 }
 
-// SetTorrentHandler makes Hızlı İndir open magnet links and .torrent files
+// SetTorrentHandler makes PDM open magnet links and .torrent files
 // (current user only, no admin rights). Turning it off gives the previous
 // program back its magnet links.
 func SetTorrentHandler(exe string, on bool) error {
@@ -60,10 +60,10 @@ func SetTorrentHandler(exe string, on bool) error {
 	icon := `"` + exe + `",0`
 	if on {
 		if exe == "" {
-			return errors.New("program yolu yok")
+			return errors.New("no program path")
 		}
 		// .torrent files
-		setDefault(classes+torrentProgID, "Torrent dosyası")
+		setDefault(classes+torrentProgID, "Torrent file")
 		setDefault(classes+torrentProgID+`\DefaultIcon`, icon)
 		if err := setDefault(classes+torrentProgID+`\shell\open\command`, open); err != nil {
 			return err
@@ -73,27 +73,27 @@ func SetTorrentHandler(exe string, on bool) error {
 		// magnet: links (remember who had them, to give them back later)
 		cur := getDefault(registry.CURRENT_USER, classes+`magnet\shell\open\command`)
 		if cur != "" && !ours(cur, exe) {
-			setValue(`Software\HizliIndir`, "PrevMagnetCommand", cur)
+			setValue(`Software\PDM`, "PrevMagnetCommand", cur)
 		}
-		setDefault(classes+`magnet`, "URL:Magnet bağlantısı")
+		setDefault(classes+`magnet`, "URL:Magnet link")
 		setValue(classes+`magnet`, "URL Protocol", "")
 		setDefault(classes+`magnet\DefaultIcon`, icon)
 		if err := setDefault(classes+`magnet\shell\open\command`, open); err != nil {
 			return err
 		}
-		// listed under Windows "Varsayılan uygulamalar"
-		setDefault(classes+magnetProgID, "Magnet bağlantısı")
+		// listed under Windows "Default apps"
+		setDefault(classes+magnetProgID, "Magnet link")
 		setValue(classes+magnetProgID, "URL Protocol", "")
 		setDefault(classes+magnetProgID+`\shell\open\command`, open)
 		setValue(capsKey, "ApplicationName", DisplayName)
-		setValue(capsKey, "ApplicationDescription", "Video, dosya ve torrent indirici")
+		setValue(capsKey, "ApplicationDescription", "Video, file and torrent downloader")
 		setValue(capsKey+`\FileAssociations`, ".torrent", torrentProgID)
 		setValue(capsKey+`\URLAssociations`, "magnet", magnetProgID)
 		setValue(`Software\RegisteredApplications`, DisplayName, capsKey)
 	} else {
-		if ours(getDefault(registry.CURRENT_USER, classes+`magnet\shell\open\command`), "HizliIndir.exe") {
+		if ours(getDefault(registry.CURRENT_USER, classes+`magnet\shell\open\command`), "PDM.exe") {
 			prev := ""
-			if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\HizliIndir`, registry.QUERY_VALUE); err == nil {
+			if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\PDM`, registry.QUERY_VALUE); err == nil {
 				prev, _, _ = k.GetStringValue("PrevMagnetCommand")
 				k.Close()
 			}
@@ -115,7 +115,7 @@ func SetTorrentHandler(exe string, on bool) error {
 		}
 		deleteTree(registry.CURRENT_USER, classes+torrentProgID)
 		deleteTree(registry.CURRENT_USER, classes+magnetProgID)
-		deleteTree(registry.CURRENT_USER, `Software\HizliIndir`)
+		deleteTree(registry.CURRENT_USER, `Software\PDM`)
 		if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\RegisteredApplications`, registry.SET_VALUE); err == nil {
 			k.DeleteValue(DisplayName)
 			k.Close()
@@ -151,5 +151,5 @@ func OpenInPlayer(url string) error {
 			return cmd.Start()
 		}
 	}
-	return errors.New("Bilgisayarda VLC, PotPlayer ya da MPC bulunamadı. Her şeyi oynatan ücretsiz VLC'yi videolan.org adresinden kurabilirsin.")
+	return errors.New("No VLC, PotPlayer or MPC was found on this computer. You can install VLC (free, plays everything) from videolan.org.")
 }

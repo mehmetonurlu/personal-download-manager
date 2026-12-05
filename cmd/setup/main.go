@@ -1,6 +1,6 @@
 //go:build windows
 
-// Command setup is the Hızlı İndir installer (HizliIndir-Kurulum.exe).
+// Command setup is the PDM installer (PDM-Setup.exe).
 package main
 
 import (
@@ -23,8 +23,8 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 
-	"hizliindir/internal/core"
-	"hizliindir/internal/win"
+	"pdm/internal/core"
+	"pdm/internal/win"
 )
 
 //go:embed payload.zip
@@ -65,36 +65,36 @@ func defaultDir() string {
 	if d := win.InstalledDir(); d != "" {
 		return d
 	}
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "HizliIndir")
+	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "PDM")
 }
 
 func normalizeDir(d string) string {
 	d = filepath.Clean(strings.TrimSpace(d))
-	if !strings.EqualFold(filepath.Base(d), "HizliIndir") {
-		d = filepath.Join(d, "HizliIndir")
+	if !strings.EqualFold(filepath.Base(d), "PDM") {
+		d = filepath.Join(d, "PDM")
 	}
 	return d
 }
 
 func main() {
 	if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
-		if win.MessageBox(0, "Hızlı İndir Kurulumu", "Kurulum için Microsoft Edge WebView2 gerekiyor (Windows 11'de hazır gelir, Windows 10'da çoğunlukla yüklüdür).\n\nİndirme sayfası açılsın mı? Yükledikten sonra kurulumu tekrar çalıştır.", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
+		if win.MessageBox(0, "PDM Setup", "Setup needs Microsoft Edge WebView2 (built into Windows 11 and usually installed on Windows 10).\n\nOpen its download page? Run this setup again after installing it.", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
 			_ = win.ShellOpen(win.WebView2DownloadURL)
 		}
 		return
 	}
-	tmp, _ := os.MkdirTemp("", "hizliindir-setup")
+	tmp, _ := os.MkdirTemp("", "pdm-setup")
 	defer os.RemoveAll(tmp)
 
 	w = webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:  tmp,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title: "Hızlı İndir Kurulumu", Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
+			Title: "PDM Setup", Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
 		},
 	})
 	if w == nil {
-		win.MessageBox(0, "Hızlı İndir Kurulumu", "Kurulum penceresi açılamadı (WebView2 hatası).", win.MB_ICONERROR)
+		win.MessageBox(0, "PDM Setup", "The setup window could not be opened (WebView2 error).", win.MB_ICONERROR)
 		return
 	}
 	hwnd = uintptr(w.Window())
@@ -104,18 +104,19 @@ func main() {
 	var installing atomic.Bool // read by the window's close handler, written by the install goroutine
 	webview2.CloseHandler = func() bool {
 		if installing.Load() {
-			return win.MessageBox(hwnd, "Hızlı İndir Kurulumu", "Kurulum sürüyor. Yine de kapatılsın mı?", win.MB_YESNO|win.MB_ICONWARNING) != win.IDYES
+			return win.MessageBox(hwnd, "PDM Setup", "Setup is still running. Close it anyway?", win.MB_YESNO|win.MB_ICONWARNING) != win.IDYES
 		}
 		return false
 	}
 
 	w.Bind("setupInfo", func() map[string]interface{} {
-		existing := win.InstalledDir() != ""
-		return map[string]interface{}{"version": core.AppVersion, "dir": defaultDir(), "existing": existing}
+		legacy := win.LegacyInstalled()
+		existing := win.InstalledDir() != "" || legacy
+		return map[string]interface{}{"version": core.AppVersion, "dir": defaultDir(), "existing": existing, "legacy": legacy}
 	})
 	w.Bind("pickDir", func(cur string) {
 		go func() {
-			p, err := win.PickFolder(hwnd, "Kurulum klasörünü seç", filepath.Dir(cur))
+			p, err := win.PickFolder(hwnd, "Select the install folder", filepath.Dir(cur))
 			if err != nil || p == "" {
 				return
 			}
@@ -140,7 +141,7 @@ func main() {
 	})
 	w.Bind("finishSetup", func(launch bool) {
 		if launch && finalDir != "" {
-			cmd := exec.Command(filepath.Join(finalDir, "HizliIndir.exe"))
+			cmd := exec.Command(filepath.Join(finalDir, "PDM.exe"))
 			cmd.Dir = finalDir
 			_ = cmd.Start()
 		}
@@ -158,11 +159,11 @@ func install(o options) (string, error) {
 		dir = defaultDir()
 	}
 	finalDir = dir
-	js("setProgress", 2, "Hazırlanıyor…")
+	js("setProgress", 2, "Preparing…")
 
 	// 1. stop a running copy
-	step("stop", "Çalışan Hızlı İndir kapatılıyor", "run")
-	if port := core.FindRunning(); port != 0 {
+	step("stop", "Closing the running app", "run")
+	if port := core.FindRunningOf(core.AppID, core.LegacyAppID); port != 0 {
 		// ask nicely first so the download list is saved; the key is needed since 1.0.4,
 		// a plain request is for older versions
 		if core.PostLocal(port, "/api/quit", map[string]string{}) != nil {
@@ -173,13 +174,14 @@ func install(o options) (string, error) {
 		}
 		time.Sleep(1500 * time.Millisecond)
 	}
-	win.KillRunning("HizliIndir.exe")
-	step("stop", "Program kapalı", "ok")
+	win.KillRunning("PDM.exe")
+	win.RemoveLegacy() // the same program under its old name (Hızlı İndir)
+	step("stop", "App closed", "ok")
 
 	// 2. copy files
-	step("files", "Dosyalar kopyalanıyor", "run")
+	step("files", "Copying files", "run")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("klasör oluşturulamadı: %v", err)
+		return "", fmt.Errorf("could not create the folder: %v", err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
 	if err != nil {
@@ -207,26 +209,26 @@ func install(o options) (string, error) {
 		}
 		os.MkdirAll(filepath.Dir(target), 0o755)
 		if err := extract(f, target); err != nil {
-			return "", fmt.Errorf("%s yazılamadı: %v", f.Name, err)
+			return "", fmt.Errorf("could not write %s: %v", f.Name, err)
 		}
 		done += int64(f.UncompressedSize64)
-		js("setProgress", 5+float64(done)*45/float64(total), "Kopyalanıyor: "+filepath.Base(f.Name))
+		js("setProgress", 5+float64(done)*45/float64(total), "Copying: "+filepath.Base(f.Name))
 	}
-	step("files", "Dosyalar kopyalandı", "ok")
-	exe := filepath.Join(dir, "HizliIndir.exe")
+	step("files", "Files copied", "ok")
+	exe := filepath.Join(dir, "PDM.exe")
 
 	// 3. shortcuts & registration
-	step("reg", "Kısayollar ve kayıtlar oluşturuluyor", "run")
-	js("setProgress", 52, "Kısayollar oluşturuluyor…")
-	_ = win.CreateShortcut(win.StartMenuShortcut(), exe, "", dir, "Videoları ve dosyaları hızlı indir")
+	step("reg", "Creating shortcuts and registry entries", "run")
+	js("setProgress", 52, "Creating shortcuts…")
+	_ = win.CreateShortcut(win.StartMenuShortcut(), exe, "", dir, "Download videos and files fast")
 	if o.Desktop {
-		_ = win.CreateShortcut(win.DesktopShortcut(), exe, "", dir, "Videoları ve dosyaları hızlı indir")
+		_ = win.CreateShortcut(win.DesktopShortcut(), exe, "", dir, "Download videos and files fast")
 	}
 	_ = win.RegisterProtocol(exe)
 	_ = win.SetAutostart(exe, o.Autostart)
 	setAutostartSetting(o.Autostart)
 	_ = win.WriteUninstallEntry(win.UninstallInfo{InstallDir: dir, Exe: exe, Version: core.AppVersion, SizeKB: dirSizeKB(dir)})
-	step("reg", "Kısayollar ve kayıtlar hazır", "ok")
+	step("reg", "Shortcuts and registry entries ready", "ok")
 	js("setProgress", 58, "")
 
 	// 4. extra components
@@ -236,7 +238,7 @@ func install(o options) (string, error) {
 		missing := comps.Missing()
 		for i, id := range missing {
 			name := map[string]string{"ffmpeg": "FFmpeg", "deno": "Deno", "ytdlp": "yt-dlp", "aria2": "aria2"}[id]
-			step("c_"+id, name+" indiriliyor", "run")
+			step("c_"+id, name+" downloading", "run")
 			base := 58 + float64(i)*40/float64(len(missing))
 			span := 40 / float64(len(missing))
 			stop := make(chan struct{})
@@ -257,15 +259,15 @@ func install(o options) (string, error) {
 			err := comps.Install(id)
 			close(stop)
 			if err != nil {
-				step("c_"+id, name+" indirilemedi (program sonra tekrar dener)", "warn")
-				warn = "Bazı bileşenler indirilemedi. Hızlı İndir açılınca otomatik tekrar deneyecek."
+				step("c_"+id, name+" could not be downloaded (the app will try again later)", "warn")
+				warn = "Some components could not be downloaded. PDM will try again automatically when it starts."
 			} else {
-				step("c_"+id, name+" kuruldu", "ok")
+				step("c_"+id, name+" installed", "ok")
 			}
 		}
 		_ = win.WriteUninstallEntry(win.UninstallInfo{InstallDir: dir, Exe: exe, Version: core.AppVersion, SizeKB: dirSizeKB(dir)})
 	}
-	js("setProgress", 100, "Tamamlandı")
+	js("setProgress", 100, "Done")
 	return warn, nil
 }
 
@@ -311,7 +313,7 @@ func dirSizeKB(dir string) uint32 {
 
 // setAutostartSetting keeps the app's own "start with Windows" switch in sync.
 func setAutostartSetting(on bool) {
-	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "HizliIndir")
+	dir := core.DefaultDataDir()
 	os.MkdirAll(dir, 0o755)
 	p := filepath.Join(dir, "settings.json")
 	m := map[string]interface{}{}

@@ -41,7 +41,7 @@ type Server struct {
 
 // KeyHeader carries the secret that proves a request comes from our own extension
 // (or from the program itself). Other extensions and web pages don't know it.
-const KeyHeader = "X-HZ-Key"
+const KeyHeader = "X-PDM-Key"
 
 // DefaultDataDir is where settings, the download list and the key live.
 func DefaultDataDir() string {
@@ -49,7 +49,20 @@ func DefaultDataDir() string {
 	if base == "" {
 		base, _ = os.UserConfigDir()
 	}
-	return filepath.Join(base, "HizliIndir")
+	p := filepath.Join(base, "PDM")
+	if _, err := os.Stat(p); err != nil {
+		// installed before the rename (Hızlı İndir ≤ 1.0.8): keep that folder. The browser
+		// extensions are loaded from it, so moving it would break them.
+		if old := filepath.Join(base, "HizliIndir"); dirExists(old) {
+			return old
+		}
+	}
+	return p
+}
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
 }
 
 // ExtKey returns this installation's secret key, creating it on first use.
@@ -72,7 +85,9 @@ func PostLocal(port int, path string, body interface{}) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(KeyHeader, ExtKey(DefaultDataDir()))
+	key := ExtKey(DefaultDataDir())
+	req.Header.Set(KeyHeader, key)
+	req.Header.Set("X-HZ-Key", key) // the same program before the rename (the installer closes it)
 	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
 	if err != nil {
 		return err
@@ -98,7 +113,13 @@ func Listen() (net.Listener, int, error) {
 }
 
 // FindRunning returns the port of an already running instance, or 0.
-func FindRunning() int {
+func FindRunning() int { return FindRunningOf(AppID) }
+
+// LegacyAppID is what the program answered to /api/ping before it was renamed (Hızlı İndir).
+const LegacyAppID = "hizliindir"
+
+// FindRunningOf finds a running program that answers /api/ping with one of ids.
+func FindRunningOf(ids ...string) int {
 	cl := &http.Client{Timeout: 700 * time.Millisecond}
 	for p := BasePort; p < BasePort+PortCount; p++ {
 		resp, err := cl.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", p))
@@ -108,8 +129,10 @@ func FindRunning() int {
 		var v map[string]interface{}
 		_ = json.NewDecoder(resp.Body).Decode(&v)
 		resp.Body.Close()
-		if v["app"] == AppID {
-			return p
+		for _, id := range ids {
+			if v["app"] == id {
+				return p
+			}
 		}
 	}
 	return 0
@@ -154,6 +177,7 @@ func (s *Server) Serve(l net.Listener) error {
 	api("/api/torrent/upload", s.hTorrentUpload)
 	api("/api/watch/stop", s.hWatchStop)
 	api("/api/limit", s.hLimit)
+	api("/api/relink", s.hRelink)
 	api("/api/torrent/trackers", s.hTrackers)
 	api("/api/torrent/trackers/add", s.hTrackersAdd)
 	api("/api/open-player", s.hOpenPlayer)
@@ -199,6 +223,9 @@ func (s *Server) uiOrigin(o string) bool {
 // keyOK checks the secret key (constant time).
 func (s *Server) keyOK(r *http.Request) bool {
 	k := r.Header.Get(KeyHeader)
+	if k == "" {
+		k = r.Header.Get("X-HZ-Key") // the extension of the same program before the rename, until the browser reloads it
+	}
 	return s.Key != "" && len(k) == len(s.Key) && subtle.ConstantTimeCompare([]byte(k), []byte(s.Key)) == 1
 }
 
@@ -223,7 +250,7 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 		}
 		if o != "" {
 			w.Header().Set("Access-Control-Allow-Origin", o)
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+KeyHeader)
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+KeyHeader+", X-HZ-Key")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 			w.Header().Set("Vary", "Origin")
 		}
@@ -247,7 +274,7 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": "Tarayıcı eklentisi eski. Eklentiler sayfasında Hızlı İndir'i yenile (↻).", "outdated": true})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": "The browser extension is out of date. Reload PDM (↻) on the browser's extensions page.", "outdated": true})
 			return
 		}
 		if api && r.URL.Path == "/api/ping" && isExtOrigin(o) && !trusted {
@@ -438,7 +465,7 @@ func (s *Server) hPickFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(r, &req)
 	if s.Platform == nil {
-		writeErr(w, errors.New("desteklenmiyor"))
+		writeErr(w, errors.New("not supported"))
 		return
 	}
 	p, err := s.Platform.PickFolder(req.Start)
@@ -502,12 +529,12 @@ func (s *Server) hInstallExt(w http.ResponseWriter, r *http.Request) {
 	if req.Auto {
 		if ai, ok := s.Platform.(ExtAutoInstaller); ok {
 			if !s.extAutoMu.TryLock() {
-				writeErr(w, errors.New("Bir eklenti kurulumu zaten sürüyor, biraz bekle."))
+				writeErr(w, errors.New("An extension installation is already running; please wait."))
 				return
 			}
 			if err := WriteExtension(s.Ext, dst, id, s.Key); err != nil {
 				s.extAutoMu.Unlock()
-				writeErr(w, fmt.Errorf("eklenti dosyaları hazırlanamadı: %v", err))
+				writeErr(w, fmt.Errorf("the extension files could not be prepared: %v", err))
 				return
 			}
 			go s.autoInstallExt(ai, id, dst)
@@ -516,7 +543,7 @@ func (s *Server) hInstallExt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := WriteExtension(s.Ext, dst, id, s.Key); err != nil {
-		writeErr(w, fmt.Errorf("eklenti dosyaları hazırlanamadı: %v", err))
+		writeErr(w, fmt.Errorf("the extension files could not be prepared: %v", err))
 		return
 	}
 	page := ""
@@ -550,12 +577,12 @@ func (s *Server) autoInstallExt(ai ExtAutoInstaller, id, dir string) {
 	pub := func(state, msg string) {
 		s.M.Broker.Publish("extInstall", map[string]string{"id": id, "state": state, "msg": msg})
 	}
-	pub("running", "Başlatılıyor…")
+	pub("running", "Starting…")
 	if err := ai.AutoInstallExtension(id, dir, func(m string) { pub("running", m) }); err != nil {
 		pub("failed", err.Error())
 		return
 	}
-	pub("running", "Eklentinin programa bağlanması bekleniyor…")
+	pub("running", "Waiting for the extension to connect to the app…")
 	for i := 0; i < 40; i++ {
 		if s.M.BrowserLastSeen()[id] >= start {
 			pub("done", "")
@@ -563,7 +590,7 @@ func (s *Server) autoInstallExt(ai ExtAutoInstaller, id, dir string) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	pub("failed", "Eklenti yüklendi ama programa bağlanmadı. Eklentiler sayfasında Hızlı İndir'in altında kırmızı bir hata yazıyor mu bak.")
+	pub("failed", "The extension was loaded but did not connect to the app. Check the extensions page for a red error under PDM.")
 }
 
 func (s *Server) hCompInstall(w http.ResponseWriter, r *http.Request) {
@@ -588,7 +615,7 @@ func (s *Server) hCompInstall(w http.ResponseWriter, r *http.Request) {
 				err = comps.Install(id)
 			}
 			if err == nil {
-				s.M.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "Bileşen hazır: " + comps.Name(id)})
+				s.M.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "Component ready: " + comps.Name(id)})
 			}
 		}(id)
 	}
@@ -603,7 +630,7 @@ func (s *Server) hCompRefresh(w http.ResponseWriter, r *http.Request) {
 func (s *Server) hCheckUpdates(w http.ResponseWriter, r *http.Request) {
 	latest, err := LatestYtdlpVersion()
 	if err != nil {
-		writeErr(w, errors.New("Güncelleme kontrol edilemedi."))
+		writeErr(w, errors.New("Could not check for updates."))
 		return
 	}
 	cur := ""
@@ -618,9 +645,9 @@ func (s *Server) hCheckUpdates(w http.ResponseWriter, r *http.Request) {
 // HandleExternal processes a link coming from our extension (which proved itself with the key).
 func (s *Server) HandleExternal(req ExtRequest) { s.handleExternal(req, true) }
 
-// handleExternal: allowQuick=false always opens the "Yeni indirme" window. hizliindir:// links
+// handleExternal: allowQuick=false always opens the "New download" window. pdm:// links
 // can be opened by any web page, so they never start a download without the user's OK,
-// even when "Hızlı ekle" is on.
+// even when "Quick add" is on.
 func (s *Server) handleExternal(req ExtRequest, allowQuick bool) {
 	s.M.SeenBrowser(SanitizeFileName(req.Browser))
 	cookieID := req.CookieID
@@ -635,9 +662,9 @@ func (s *Server) handleExternal(req ExtRequest, allowQuick bool) {
 			Mode: st.DefaultMode, Quality: st.DefaultQuality, Title: req.Title, CookieID: cookieID,
 		})
 		if err == nil {
-			s.M.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Kuyruğa eklendi: " + req.Title})
+			s.M.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Added to the queue: " + req.Title})
 			if s.Platform != nil {
-				s.Platform.Notify("İndirme başladı", req.Title)
+				s.Platform.Notify("Download started", req.Title)
 			}
 		}
 		return
@@ -648,7 +675,7 @@ func (s *Server) handleExternal(req ExtRequest, allowQuick bool) {
 	})
 }
 
-// showExternal brings the window up and opens the "Yeni indirme" dialog with payload.
+// showExternal brings the window up and opens the "New download" dialog with payload.
 func (s *Server) showExternal(payload map[string]interface{}) {
 	if s.Platform != nil {
 		s.Platform.ShowWindow()
@@ -669,7 +696,7 @@ func (s *Server) hExtAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if firstNonEmpty(req.PageURL, req.MediaURL) == "" {
-		writeErr(w, errors.New("bağlantı yok"))
+		writeErr(w, errors.New("no link"))
 		return
 	}
 	s.HandleExternal(req)
@@ -682,12 +709,12 @@ func (s *Server) captureDecision(req ExtDownload) (bool, string) {
 	if isTorrentDownload(req) && st.TorrentHandler {
 		// .torrent files are tiny: size and type rules don't apply, the user wants them here
 		if s.M.TakeBypass(req.URL) {
-			return false, "tarayıcıya bırakıldı"
+			return false, "left to the browser"
 		}
 		return true, ""
 	}
 	if !st.CaptureDownloads {
-		return false, "kapalı"
+		return false, "off"
 	}
 	pu, err := url.Parse(req.URL)
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
@@ -698,17 +725,17 @@ func (s *Server) captureDecision(req ExtDownload) (bool, string) {
 		return false, "yerel"
 	}
 	if s.M.TakeBypass(req.URL) {
-		return false, "tarayıcıya bırakıldı"
+		return false, "left to the browser"
 	}
 	if req.Size > 0 && st.CaptureMinKB > 0 && req.Size < int64(st.CaptureMinKB)*1024 {
-		return false, "küçük dosya"
+		return false, "small file"
 	}
 	name := strings.ToLower(firstNonEmpty(req.Filename, path.Base(pu.Path)))
 	ext := strings.TrimPrefix(path.Ext(name), ".")
 	if ext != "" {
 		for _, x := range strings.Fields(strings.ToLower(strings.ReplaceAll(st.CaptureSkipExts, ",", " "))) {
 			if strings.TrimPrefix(x, ".") == ext {
-				return false, "atlanan tür"
+				return false, "skipped type"
 			}
 		}
 	}
@@ -740,7 +767,7 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if dup := s.M.FindUnfinished(req.URL, "", ""); dup != nil {
-		s.M.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Zaten indiriliyor: " + dup.Title})
+		s.M.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Already downloading: " + dup.Title})
 		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
@@ -771,7 +798,7 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if name == "" || name == "/" || name == "." {
-		name = "indirme"
+		name = "download"
 	}
 	name = SanitizeFileName(name)
 	s.M.SeenBrowser(SanitizeFileName(req.Browser))
@@ -785,14 +812,14 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		s.M.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "Tarayıcıdan alındı: " + d.Title})
+		s.M.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "Taken over from the browser: " + d.Title})
 		if s.Platform != nil {
-			s.Platform.Notify("İndirme başladı", d.Title)
+			s.Platform.Notify("Download started", d.Title)
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
-	// ask first: open the "Yeni indirme" window already filled in
+	// ask first: open the "New download" window already filled in
 	host := ""
 	if pu, err := url.Parse(req.URL); err == nil {
 		host = pu.Hostname()
@@ -815,7 +842,7 @@ func (s *Server) hLeaveToBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(req.URL, "http://") && !strings.HasPrefix(req.URL, "https://") {
-		writeErr(w, errors.New("geçersiz adres"))
+		writeErr(w, errors.New("invalid address"))
 		return
 	}
 	s.M.AllowBrowserOnce(req.URL)
@@ -842,7 +869,7 @@ func (s *Server) hExtCapture(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"on": s.M.Settings().CaptureDownloads})
 }
 
-// ParseProtocolURL understands hizliindir://add?url=...&media=...&title=...
+// ParseProtocolURL understands pdm://add?url=...&media=...&title=...
 func ParseProtocolURL(raw string) (ExtRequest, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(u.Scheme, AppID) {
@@ -930,7 +957,7 @@ func (s *Server) hOpenURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(req.URL, "https://") {
-		writeErr(w, errors.New("geçersiz adres"))
+		writeErr(w, errors.New("invalid address"))
 		return
 	}
 	if s.Platform != nil {
@@ -985,12 +1012,12 @@ func (s *Server) Clipboard(text string) bool {
 	return true
 }
 
-// OpenAdd shows the window with the "Yeni indirme" dialog for url.
+// OpenAdd shows the window with the "New download" dialog for url.
 func (s *Server) OpenAdd(url string) {
 	s.showExternal(map[string]interface{}{"pageUrl": url})
 }
 
-// hClipboardAdd: the interface's "İndir" button on the clipboard notice.
+// hClipboardAdd: the interface's "Download" button on the clipboard notice.
 func (s *Server) hClipboardAdd(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		URL string `json:"url"`

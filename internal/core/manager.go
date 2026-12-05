@@ -17,13 +17,18 @@ import (
 	"sync"
 	"time"
 
-	"hizliindir/internal/torrent"
+	"pdm/internal/httpdl"
+	"pdm/internal/torrent"
 )
 
 // kill stops the job: the external program, or the torrent.
 func (j *job) kill() {
 	if j.tor != nil {
 		j.tor.Close()
+		return
+	}
+	if j.nat != nil {
+		j.nat.Stop()
 		return
 	}
 	killTree(j.cmd)
@@ -41,6 +46,8 @@ type job struct {
 	lastPath   string
 	removed    *Download
 	tor        *torrent.Torrent // set for torrent downloads instead of cmd
+	nat        *httpdl.Download // set for files downloaded by the PDM engine
+	permanent  bool             // the server refused the file (403, 404…): no fallback
 
 	// time accounting for the statistics
 	markAt   time.Time
@@ -64,8 +71,8 @@ type Manager struct {
 	bypass       map[string]time.Time // URLs the extension should leave to the browser once
 	hold         int                  // >0: don't start downloads (a component is being replaced)
 	afterDone    string               // "", sleep, shutdown — what to do when everything finished
-	powerTimer   *time.Timer          // running "Bitince" countdown
-	powerPending bool                 // a download ended since "Bitince" was chosen: count down once all are done
+	powerTimer   *time.Timer          // running "When done" countdown
+	powerPending bool                 // a download ended since "When done" was chosen: count down once all are done
 	tc           *torrent.Client
 	tcOnce       sync.Once
 	playing      int             // videos being played right now (the player keeps the computer awake)
@@ -204,12 +211,12 @@ func (m *Manager) Save(force bool) {
 	}
 }
 
-// keepBroken saves an unreadable data file as <name>.bozuk-<time>.bak next to it.
+// keepBroken saves an unreadable data file as <name>.broken-<time>.bak next to it.
 func keepBroken(p string, b []byte) {
 	if len(b) == 0 {
 		return
 	}
-	bak := fmt.Sprintf("%s.bozuk-%s.bak", p, time.Now().Format("20060102-150405"))
+	bak := fmt.Sprintf("%s.broken-%s.bak", p, time.Now().Format("20060102-150405"))
 	_ = os.WriteFile(bak, b, 0o644)
 }
 
@@ -413,12 +420,12 @@ func categoryFor(kind, mode, name string) string {
 	return "other"
 }
 
-var subfolders = map[string]string{"video": "Video", "audio": "Müzik", "archive": "Arşiv", "program": "Programlar", "document": "Belgeler", "other": "Diğer"}
+var subfolders = map[string]string{"video": "Video", "audio": "Music", "archive": "Archives", "program": "Programs", "document": "Documents", "other": "Other"}
 
 // ErrDuplicate means the same link is already waiting or downloading.
-var ErrDuplicate = errors.New("Bu indirme zaten listede (bitmemiş haliyle). Listeden devam ettirebilirsin.")
+var ErrDuplicate = errors.New("This download is already in the list (unfinished). You can resume it from there.")
 
-// SegmentedDefault is the default of the "parçalı indirme" switch for a link:
+// SegmentedDefault is the default of the "multi-connection download" switch for a link:
 // off for YouTube (it slows parallel connections down), otherwise the global setting.
 func SegmentedDefault(s Settings, u string) bool {
 	return s.UseAria2 && !isYouTube(u)
@@ -450,8 +457,8 @@ func (m *Manager) Add(r AddRequest) (*Download, error) {
 		return m.addTorrent(r)
 	}
 	pu, err := url.Parse(strings.TrimSpace(r.URL))
-	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-		return nil, errors.New("geçersiz bağlantı")
+	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https" && !(pu.Scheme == "ftp" && r.Kind == "file")) || pu.Host == "" {
+		return nil, errors.New("invalid link")
 	}
 	s := m.Settings()
 	mode, q := r.Mode, r.Quality
@@ -505,7 +512,7 @@ func (m *Manager) Add(r AddRequest) (*Download, error) {
 		}
 	}
 	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
-		return nil, fmt.Errorf("klasör oluşturulamadı: %v", err)
+		return nil, fmt.Errorf("could not create the folder: %v", err)
 	}
 	if r.Paused {
 		d.Status = StPaused
@@ -524,7 +531,7 @@ func (m *Manager) Add(r AddRequest) (*Download, error) {
 				taken[strings.ToLower(o.FilePath)] = true
 			}
 		}
-		d.FileName = uniqueName(d.Dir, SanitizeFileName(firstNonEmpty(d.FileName, "indirme")), taken)
+		d.FileName = uniqueName(d.Dir, SanitizeFileName(firstNonEmpty(d.FileName, "download")), taken)
 		d.FilePath = filepath.Join(d.Dir, d.FileName)
 		d.Title = d.FileName
 	}
@@ -631,7 +638,7 @@ func (m *Manager) Action(ids []string, action string) error {
 		case "pause":
 			if j != nil {
 				j.stopReason = "pause"
-				d.Phase = "Duraklatılıyor…"
+				d.Phase = "Pausing…"
 				go j.kill()
 			} else if d.Status == StQueued {
 				d.Status = StPaused
@@ -643,7 +650,7 @@ func (m *Manager) Action(ids []string, action string) error {
 		case "retry":
 			if j == nil {
 				d.Status, d.Error, d.Progress, d.Downloaded = StQueued, "", 0, 0
-				d.NoAria, d.NoSubs = false, false
+				d.NoAria, d.NoSubs, d.NoNative = false, false, false
 				resetStats(d)
 			}
 		case "schedule": // wait for the scheduler's time window
@@ -676,7 +683,7 @@ func (m *Manager) Action(ids []string, action string) error {
 			p := d.FilePath
 			m.mu.Unlock()
 			if p == "" || !fileExists(p) {
-				return errors.New("Dosya bulunamadı; taşınmış ya da silinmiş olabilir.")
+				return errors.New("File not found; it may have been moved or deleted.")
 			}
 			if m.platform != nil {
 				if err := m.platform.OpenPath(p); err != nil {
@@ -742,7 +749,7 @@ func (m *Manager) ClearCompleted() {
 	var ids []string
 	var gone []*Download
 	for id, d := range m.downloads {
-		if d.Status == StCompleted && m.jobs[id] == nil && !d.WatchOnly { // "Sadece izle" goes when the player closes
+		if d.Status == StCompleted && m.jobs[id] == nil && !d.WatchOnly { // "Just watch" goes when the player closes
 			ids = append(ids, id)
 			delete(m.downloads, id)
 			gone = append(gone, d)
@@ -799,6 +806,7 @@ func (m *Manager) cleanupLocked(d *Download, deleteFiles bool) {
 		}
 	}
 	if d.FilePath != "" && !d.Playlist {
+		httpdl.Discard(d.FilePath)
 		os.Remove(d.FilePath)
 		os.Remove(d.FilePath + ".aria2")
 		os.Remove(d.FilePath + ".part")
@@ -858,7 +866,7 @@ func (m *Manager) StoreCookies(cookies []ExtCookie) string {
 }
 
 // cleanStaleCookies removes cookie files older than a day that no download in the list
-// uses any more (e.g. a "Yeni indirme" window that was closed without downloading).
+// uses any more (e.g. a "New download" window that was closed without downloading).
 // A paused or scheduled download keeps its cookies however old they are.
 func (m *Manager) cleanStaleCookies() {
 	m.mu.Lock()
@@ -953,6 +961,15 @@ func (m *Manager) startLocked(d *Download) {
 			cookieFile = p
 		}
 	}
+	if d.Kind == "file" && !d.NoNative && isHTTPURL(d.URL) {
+		m.startNativeLocked(d, cookieFile)
+		return
+	}
+	if d.Kind == "file" && strings.HasPrefix(strings.ToLower(d.URL), "ftp:") && !hasAria {
+		d.Status, d.Error = StError, "aria2 is needed for FTP downloads. Install it in Preferences > Components."
+		m.publishLocked(d)
+		return
+	}
 	if d.Kind == "file" && hasAria && !d.NoAria {
 		fs := s
 		if d.Single {
@@ -963,7 +980,7 @@ func (m *Manager) startLocked(d *Download) {
 		j.conns = clampInt(fs.Connections, 1, 16)
 	} else {
 		if !fileExists(t.YtDlp()) {
-			d.Status, d.Error = StError, "yt-dlp kurulu değil. Tercihler > Bileşenler'den kur."
+			d.Status, d.Error = StError, "yt-dlp is not installed. Install it in Preferences > Components."
 			m.publishLocked(d)
 			return
 		}
@@ -993,7 +1010,7 @@ func (m *Manager) startLocked(d *Download) {
 	if err := cmd.Start(); err != nil {
 		pw.Close()
 		pr.Close()
-		d.Status, d.Error = StError, "Başlatılamadı: "+err.Error()
+		d.Status, d.Error = StError, "Could not start: "+err.Error()
 		m.publishLocked(d)
 		return
 	}
@@ -1003,7 +1020,7 @@ func (m *Manager) startLocked(d *Download) {
 	m.jobs[d.ID] = j
 	m.cancelPowerLocked() // something runs again: no shutdown now
 	beginStats(d, j, true)
-	d.Status, d.Error, d.Phase, d.Speed, d.ETA = StStarting, "", "Bağlanıyor…", 0, 0
+	d.Status, d.Error, d.Phase, d.Speed, d.ETA = StStarting, "", "Connecting…", 0, 0
 	d.Connections = j.conns
 	m.markDirty()
 	m.publishLocked(d)
@@ -1119,7 +1136,7 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		d.FileName, d.FilePath, d.TempFiles = name, "", nil
 		d.Status, d.Speed, d.ETA, d.Phase, d.Progress, d.Downloaded, d.Total = StQueued, 0, 0, "", 0, 0, 0
 		resetStats(d)
-		d.Log = append(d.Log, "Bu adda bir dosya zaten var; \""+name+"\" adıyla indiriliyor.")
+		d.Log = append(d.Log, "A file with this name already exists; downloading as \""+name+"\".")
 	case werr == nil:
 		d.Status, d.Speed, d.ETA = StCompleted, 0, 0
 		d.Progress, d.Phase, d.Error = 100, "", ""
@@ -1136,7 +1153,7 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		statTxt = statSummary(d)
 		d.Log = nil // not needed any more; keeps downloads.json small
 		if !d.Playlist {
-			d.TempFiles = nil // a playlist keeps them for "Dosyayla birlikte sil"
+			d.TempFiles = nil // a playlist keeps them for "Delete with file"
 		}
 		if d.CookieID != "" {
 			os.Remove(m.cookiePath(d.CookieID))
@@ -1147,16 +1164,22 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		// subtitles could not be fetched (YouTube often rate-limits them): get the video without them
 		d.NoSubs = true
 		d.Status, d.Error = StQueued, ""
-		d.Log = append(d.Log, "Altyazı indirilemedi, video altyazısız indiriliyor…")
-	case j.useAria && !d.NoAria && !strings.Contains(d.Error, "404") && !strings.Contains(d.Error, "bulunamadı"):
+		d.Log = append(d.Log, "Subtitles could not be downloaded; downloading the video without them…")
+	case j.nat != nil && !j.permanent && !d.NoNative && (hasAriaTool(m) || fileExists(m.comps.Tools().YtDlp())):
+		// the PDM engine could not finish it: try aria2 / yt-dlp once
+		d.NoNative = true
+		d.Status, d.Error = StQueued, ""
+		httpdl.Discard(d.FilePath)
+		d.Log = append(d.Log, "Trying again with aria2…")
+	case j.useAria && !d.NoAria && !strings.Contains(d.Error, "404") && !strings.Contains(d.Error, "not found"):
 		// aria2 failed: retry once with yt-dlp's own downloader
 		d.NoAria = true
 		d.Status, d.Error = StQueued, ""
-		d.Log = append(d.Log, "aria2 ile olmadı, normal indiriciyle tekrar deneniyor…")
+		d.Log = append(d.Log, "aria2 failed; trying again with the standard downloader…")
 	default:
 		d.Status, d.Speed, d.ETA, d.Phase = StError, 0, 0, ""
 		if d.Error == "" {
-			d.Error = "İndirme başarısız oldu."
+			d.Error = "The download failed."
 			if len(d.Log) > 0 {
 				d.Error = FriendlyError(d.Log[len(d.Log)-1])
 			}
@@ -1181,14 +1204,54 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		if statTxt != "" {
 			msg += "\n" + statTxt
 		}
-		m.platform.Notify("İndirme tamamlandı", msg)
+		m.platform.Notify("Download complete", msg)
 	}
 	if notify {
-		msg := "Tamamlandı: " + title
+		msg := "Completed: " + title
 		if statTxt != "" {
 			msg += " · " + statTxt
 		}
 		m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": msg})
 	}
 	m.schedule()
+}
+
+func hasAriaTool(m *Manager) bool { return fileExists(m.comps.Tools().Aria2()) }
+
+// Relink gives a file download a new address (the old one expired, or a faster mirror) and
+// keeps what is already downloaded. The PDM engine checks that the new address serves a file
+// of the same size; if not, it starts again from the beginning and says so in the log.
+func (m *Manager) Relink(id, raw string) error {
+	pu, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https" && pu.Scheme != "ftp") || pu.Host == "" {
+		return errors.New("Enter a valid link (http, https or ftp).")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.downloads[id]
+	if d == nil {
+		return errors.New("Download not found.")
+	}
+	if d.Kind != "file" {
+		return errors.New("Only file downloads can get a new link. For videos, add the page again.")
+	}
+	if d.Status == StCompleted {
+		return errors.New("This download is already complete.")
+	}
+	if m.jobs[id] != nil {
+		return errors.New("Pause the download first.")
+	}
+	if strings.HasPrefix(d.URL, "ftp:") != (pu.Scheme == "ftp") {
+		// a different downloader takes over: the progress of the other one cannot be used
+		d.Downloaded, d.Progress = 0, 0
+	}
+	d.URL = pu.String()
+	d.NoNative, d.NoAria, d.Error = false, false, ""
+	if d.Status == StError {
+		d.Status = StPaused
+	}
+	d.Log = append(d.Log, "New link: "+d.URL)
+	m.markDirty()
+	m.publishLocked(d)
+	return nil
 }

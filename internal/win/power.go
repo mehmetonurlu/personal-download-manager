@@ -46,7 +46,7 @@ func Power(action string) error {
 		}
 		return nil
 	}
-	return errors.New("bilinmeyen işlem")
+	return errors.New("unknown action")
 }
 
 // IsForeground reports whether hwnd is the active window.

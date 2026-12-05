@@ -1,5 +1,5 @@
-// Package hizliindir embeds the user interface and the browser extension.
-package hizliindir
+// Package pdm embeds the user interface and the browser extension.
+package pdm
 
 import (
 	"embed"

@@ -13,7 +13,7 @@ import (
 
 func main() {
 	if len(os.Args) != 3 {
-		log.Fatal("kullanım: mkpayload <klasör> <çıktı.zip>")
+		log.Fatal("usage: mkpayload <folder> <output.zip>")
 	}
 	src, dst := os.Args[1], os.Args[2]
 	out, err := os.Create(dst)

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"hizliindir/internal/torrent"
+	"pdm/internal/torrent"
 )
 
 // a slow fake yt-dlp that writes its arguments to args.txt and downloads "forever"
@@ -54,7 +54,7 @@ func TestLimitRestartsRunningDownload(t *testing.T) {
 	if x.LimitKB != 512 || x.Sessions != 2 || x.ActiveMs <= 0 {
 		t.Fatalf("after restart: limit %d sessions %d active %d", x.LimitKB, x.Sessions, x.ActiveMs)
 	}
-	// "Sınırsız" beats the general limit; "genel ayar" follows it
+	// "Unlimited" beats the general limit; "global setting" follows it
 	s := m.Settings()
 	s.SpeedLimitKB = 300
 	m.UpdateSettings(s)
@@ -84,19 +84,19 @@ func TestStatsMath(t *testing.T) {
 	if d.AvgSpeed != 10<<20 {
 		t.Fatalf("avg %v", d.AvgSpeed)
 	}
-	if s := statSummary(d); s != "12 sn · ort. 10.0 MB/s" {
+	if s := statSummary(d); s != "12 s · avg 10.0 MB/s" {
 		t.Fatalf("summary %q", s)
 	}
 	d = &Download{Total: 100, StatBase: 100, ActiveMs: 5000}
 	if finishStats(d); d.AvgSpeed != 0 {
 		t.Fatal("nothing downloaded in tracked time: no average")
 	}
-	for in, want := range map[int64]string{400: "1 sn'den kısa", 59_400: "59 sn", 120_000: "2 dk", 3_725_000: "1 sa 2 dk"} {
+	for in, want := range map[int64]string{400: "under 1 s", 59_400: "59 s", 120_000: "2 min", 3_725_000: "1 h 2 min"} {
 		if got := fmtDuration(in); got != want {
 			t.Fatalf("%d: %q want %q", in, got, want)
 		}
 	}
-	v, bad := ParseTrackerText("udp://a.org:1337/announce\nhttps://b.org/announce, udp://a.org:1337/announce\nmerhaba ftp://c\n" +
+	v, bad := ParseTrackerText("udp://a.org:1337/announce\nhttps://b.org/announce, udp://a.org:1337/announce\nhello ftp://c\n" +
 		"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Fd.org%3A80")
 	if fmt.Sprint(v) != "[udp://a.org:1337/announce https://b.org/announce udp://d.org:80]" || len(bad) != 2 {
 		t.Fatalf("parsed %v bad %v", v, bad)

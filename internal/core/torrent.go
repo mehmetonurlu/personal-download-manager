@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"hizliindir/internal/torrent"
+	"pdm/internal/torrent"
 )
 
 // TorFile is one file of a torrent as shown in the interface.
@@ -55,7 +55,7 @@ func (m *Manager) torrentClient() *torrent.Client {
 
 func (m *Manager) torrentDir() string { return filepath.Join(m.dataDir, "torrents") }
 
-// watchDir holds files of "Sadece izle": they are deleted when the player closes.
+// watchDir holds files of "Just watch": they are deleted when the player closes.
 func (m *Manager) watchDir() string { return filepath.Join(m.dataDir, "izle") }
 
 func (m *Manager) storeTorrent(mi *torrent.MetaInfo) error {
@@ -67,11 +67,11 @@ func (m *Manager) storeTorrent(mi *torrent.MetaInfo) error {
 
 func (m *Manager) loadTorrent(hash string) (*torrent.MetaInfo, error) {
 	if _, err := hex.DecodeString(hash); err != nil || len(hash) != 40 {
-		return nil, errors.New("geçersiz torrent")
+		return nil, errors.New("invalid torrent")
 	}
 	b, err := os.ReadFile(filepath.Join(m.torrentDir(), strings.ToLower(hash)+".torrent"))
 	if err != nil {
-		return nil, errors.New("Torrent bilgisi bulunamadı, bağlantıyı yeniden ekle.")
+		return nil, errors.New("Torrent information not found; add the link again.")
 	}
 	return torrent.ParseTorrentFile(b)
 }
@@ -163,11 +163,11 @@ func (m *Manager) fetchTorrentFile(ctx context.Context, u, cookieID string) ([]b
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, errors.New("Torrent dosyası indirilemedi: " + err.Error())
+		return nil, errors.New("The torrent file could not be downloaded: " + err.Error())
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("Torrent dosyası indirilemedi (HTTP %d).", resp.StatusCode)
+		return nil, fmt.Errorf("The torrent file could not be downloaded (HTTP %d).", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 	if err != nil {
@@ -221,7 +221,7 @@ func (m *Manager) prepareTorrent(r AddRequest, s Settings) (*Download, error) {
 		sel[r.PlayFile] = true
 	}
 	if len(sel) == 0 {
-		return nil, errors.New("İndirilecek dosya seçilmedi.")
+		return nil, errors.New("No files were selected for download.")
 	}
 	if r.Watch != "" {
 		// subtitles next to the video are tiny: take them along for the player
@@ -268,7 +268,7 @@ func (m *Manager) prepareTorrent(r AddRequest, s Settings) (*Download, error) {
 		}
 	}
 	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
-		return nil, fmt.Errorf("klasör oluşturulamadı: %v", err)
+		return nil, fmt.Errorf("could not create the folder: %v", err)
 	}
 	d.FilePath = torrent.RootPath(d.Dir, info)
 	if r.Paused {
@@ -297,7 +297,7 @@ func (m *Manager) startTorrentLocked(d *Download) {
 	m.jobs[d.ID] = j
 	m.cancelPowerLocked() // something runs again: no shutdown now
 	beginStats(d, j, false)
-	d.Status, d.Error, d.Phase, d.Speed, d.ETA = StStarting, "", "Eşler aranıyor…", 0, 0
+	d.Status, d.Error, d.Phase, d.Speed, d.ETA = StStarting, "", "Looking for peers…", 0, 0
 	m.markDirty()
 	m.publishLocked(d)
 	go m.watchTorrent(d.ID, j)
@@ -318,16 +318,16 @@ func (m *Manager) watchTorrent(id string, j *job) {
 		status := StDownloading
 		switch st.Phase {
 		case "meta":
-			phase, status = "Torrent bilgisi alınıyor…", StStarting
+			phase, status = "Getting torrent information…", StStarting
 		case "check":
-			phase, status = "Var olan dosyalar kontrol ediliyor…", StStarting
+			phase, status = "Checking existing files…", StStarting
 		default:
 			if st.Peers == 0 {
-				phase, status = fmt.Sprintf("Eş aranıyor… (%d adres)", st.Known), StStarting
+				phase, status = fmt.Sprintf("Looking for peers… (%d addresses)", st.Known), StStarting
 			} else {
-				phase = fmt.Sprintf("%d eş", st.Peers)
+				phase = fmt.Sprintf("%d peers", st.Peers)
 				if st.Seeds > 0 {
-					phase += fmt.Sprintf(" · %d tam", st.Seeds)
+					phase += fmt.Sprintf(" · %d seeds", st.Seeds)
 				}
 			}
 		}
@@ -444,7 +444,7 @@ func torrentFilePath(d *Download, info *torrent.Info, i int) string {
 	return filepath.Join(d.Dir, info.Files[i].Path)
 }
 
-// cleanWatchLeftovers runs at start: "Sadece izle" downloads never survive a restart.
+// cleanWatchLeftovers runs at start: "Just watch" downloads never survive a restart.
 func (m *Manager) cleanWatchLeftoversLocked() {
 	for id, d := range m.downloads {
 		if d.WatchOnly {
@@ -455,7 +455,7 @@ func (m *Manager) cleanWatchLeftoversLocked() {
 	os.RemoveAll(m.watchDir())
 }
 
-// StopWatching is called when the player closes. Once its streams are gone, a "Sadece izle"
+// StopWatching is called when the player closes. Once its streams are gone, a "Just watch"
 // download and its files go away; any other torrent leaves playback order again (and one that
 // was paused before watching is paused again).
 func (m *Manager) StopWatching(id string) {
@@ -501,7 +501,7 @@ func (m *Manager) endWatch(id string) {
 		d.PlayStarted = false
 		if j != nil && j.stopReason == "" {
 			j.stopReason = "pause"
-			d.Phase = "Duraklatılıyor…"
+			d.Phase = "Pausing…"
 			go j.kill()
 		} else if d.Status == StQueued {
 			d.Status = StPaused
@@ -543,7 +543,7 @@ func (m *Manager) mediaSource(ctx context.Context, id string, i int) (rs io.Read
 	}
 	m.mu.Unlock()
 	if d == nil {
-		return nil, "", 0, nil, errors.New("indirme bulunamadı")
+		return nil, "", 0, nil, errors.New("download not found")
 	}
 	if dd.Kind == "torrent" && dd.Status != StCompleted {
 		m.mu.Lock()
@@ -583,7 +583,7 @@ func (m *Manager) mediaSource(ctx context.Context, id string, i int) (rs io.Read
 		return openFile(torrentFilePath(&dd, mi.Info, i))
 	}
 	if dd.Status != StCompleted || dd.FilePath == "" {
-		return nil, "", 0, nil, errors.New("dosya henüz hazır değil")
+		return nil, "", 0, nil, errors.New("the file is not ready yet")
 	}
 	return openFile(dd.FilePath)
 }
@@ -591,12 +591,12 @@ func (m *Manager) mediaSource(ctx context.Context, id string, i int) (rs io.Read
 func openFile(p string) (io.ReadSeeker, string, int64, func(), error) {
 	f, err := os.Open(p)
 	if err != nil {
-		return nil, "", 0, nil, errors.New("dosya bulunamadı")
+		return nil, "", 0, nil, errors.New("file not found")
 	}
 	st, err := f.Stat()
 	if err != nil || st.IsDir() {
 		f.Close()
-		return nil, "", 0, nil, errors.New("dosya bulunamadı")
+		return nil, "", 0, nil, errors.New("file not found")
 	}
 	return f, filepath.Base(p), st.Size(), func() { f.Close() }, nil
 }
@@ -688,7 +688,7 @@ func (m *Manager) hasNVENC() bool {
 func (m *Manager) AttachTorrentFile(p string) (*Analysis, error) {
 	st, err := os.Stat(p)
 	if err != nil || st.Size() > 20<<20 {
-		return nil, errors.New("torrent dosyası okunamadı")
+		return nil, errors.New("the torrent file could not be read")
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -704,7 +704,7 @@ func decodeBase64(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
-// playBegin/playEnd count open video streams; while one is open the "Bitince" countdown waits.
+// playBegin/playEnd count open video streams; while one is open the "When done" countdown waits.
 func (m *Manager) playBegin(id string) {
 	m.mu.Lock()
 	m.playing++

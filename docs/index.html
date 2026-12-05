@@ -1,90 +1,86 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hızlı İndir · Ücretsiz video ve dosya indirme yöneticisi</title>
-<meta name="description" content="Hızlı İndir: Windows için ücretsiz ve açık kaynak indirme yöneticisi. Tarayıcıdaki videoyu tek tıkla indir, dosyaları çok bağlantıyla hızlandır, torrentleri paylaşmadan indir.">
-<meta property="og:title" content="Hızlı İndir">
-<meta property="og:description" content="Windows için ücretsiz, açık kaynak video ve dosya indirme yöneticisi.">
-<meta property="og:image" content="https://mehmetonurlu.github.io/hizli-indir/img/main.png">
+<title>PDM · Personal Download Manager for Windows</title>
+<meta name="description" content="Personal Download Manager (PDM): a free, open-source download manager for Windows. Download any video from your browser in one click, speed up big files with many connections, and download torrents without sharing.">
+<meta property="og:title" content="Personal Download Manager (PDM)">
+<meta property="og:description" content="A free, open-source download manager for Windows.">
+<meta property="og:image" content="https://mehmetonurlu.github.io/personal-download-manager/img/main.png">
 <link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="./"><img src="logo.svg" alt="">Hızlı İndir</a>
+  <a class="brand" href="./"><img src="logo.svg" alt="">PDM</a>
   <nav>
-    <a href="#ozellikler">Özellikler</a>
-    <a href="#kurulum">Kurulum</a>
-    <a href="#sss">SSS</a>
-    <a href="https://github.com/mehmetonurlu/hizli-indir">GitHub</a>
+    <a href="#features">Features</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/mehmetonurlu/personal-download-manager">GitHub</a>
   </nav>
 </header>
 
 <main>
   <section class="hero">
-    <div class="pill">Windows 10/11 · Ücretsiz · Açık kaynak</div>
-    <h1>Gördüğün videoyu <span class="g">tek tıkla</span> indir.</h1>
-    <p class="lead">Hızlı İndir, tarayıcıdaki videoların üstüne bir indirme düğmesi koyar, büyük dosyaları parçalara bölüp aynı anda indirir ve torrentleri hiç paylaşmadan indirir. Reklam yok, üyelik yok, ücret yok.</p>
+    <div class="pill">Windows 10/11 · Free · Open source</div>
+    <h1>Download what you see, <span class="g">in one click</span>.</h1>
+    <p class="lead">Personal Download Manager puts a download button on the videos in your browser, downloads big files over many connections at once, and downloads torrents without ever sharing. No ads, no account, no cost.</p>
     <div class="cta">
-      <a class="btn" id="dl" href="https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe">
+      <a class="btn" id="dl" href="https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 20h14"/></svg>
-        Ücretsiz indir
+        Download for free
       </a>
-      <a class="btn ghost" href="https://github.com/mehmetonurlu/hizli-indir">Kaynak kodu</a>
+      <a class="btn ghost" href="https://github.com/mehmetonurlu/personal-download-manager">Source code</a>
     </div>
-    <p class="meta"><span id="ver">Son sürüm</span> · Windows 10/11, 64-bit · ~37 MB</p>
+    <p class="meta"><span id="ver">Latest version</span> · Windows 10/11, 64-bit</p>
   </section>
 
   <figure class="shot">
-    <img src="img/main.png" alt="Hızlı İndir ana ekranı: indirme listesi, hız grafiği ve ayrıntı paneli" width="1600" height="950">
+    <img src="img/main.png" alt="PDM main window: download list, speed graph and details panel" width="1600" height="950">
   </figure>
 
-  <h2 id="ozellikler">Neler yapar?</h2>
+  <h2 id="features">What it does</h2>
   <div class="grid">
-    <div class="card"><div class="ic">⬇</div><h3>Videonun üstünde düğme</h3><p>Tarayıcı eklentisi videoların üstüne küçük bir İndir düğmesi koyar. Tıkla, kaliteyi seç, iner. Fare videonun üstündeyken <b>Alt+D</b> de olur.</p></div>
-    <div class="card"><div class="ic">🌐</div><h3>1000'den fazla site</h3><p>YouTube, Instagram, X, SoundCloud ve daha fazlası. 4K'ya kadar video, MP3 olarak ses, Türkçe ve İngilizce altyazı.</p></div>
-    <div class="card"><div class="ic">⚡</div><h3>Çok bağlantılı hız</h3><p>Büyük dosyalar parçalara bölünüp aynı anda birden çok bağlantıyla iner. Duraklat, ertesi gün kaldığın yerden devam et.</p></div>
-    <div class="card"><div class="ic">🧲</div><h3>Torrent, paylaşmadan</h3><p>Magnet ve .torrent dosyaları. Sadece indirir, hiç kimseye tek bayt yüklemez. İstediğin dosyaları seçebilirsin.</p></div>
-    <div class="card"><div class="ic">▶</div><h3>İnmeden izle</h3><p>Torrentteki videoyu inerken izle. Dahili oynatıcı MKV, HEVC, AC-3/DTS gibi formatları anında çevirir; ses dili ve altyazı seçilir.</p></div>
-    <div class="card"><div class="ic">🌙</div><h3>Zamanlayıcı ve "Bitince"</h3><p>İndirmeleri gece saatlerine bırak. Hepsi bitince bilgisayar uyusun ya da kapansın.</p></div>
-    <div class="card"><div class="ic">📋</div><h3>Panodan yakalar</h3><p>Bir video ya da dosya bağlantısı kopyaladığında köşede "İndireyim mi?" diye sorar.</p></div>
-    <div class="card"><div class="ic">🎨</div><h3>Senin renklerin</h3><p>8 hazır palet ya da kendi rengin, koyu ve açık tema. Eklentideki düğme de aynı rengi alır.</p></div>
+    <div class="card"><div class="ic">⬇</div><h3>A button on every video</h3><p>The browser extension puts a small download button on videos. Click it, pick a quality, done. <b>Alt+D</b> works too while the mouse is over a video.</p></div>
+    <div class="card"><div class="ic">🌐</div><h3>1000+ sites</h3><p>YouTube, Instagram, X, SoundCloud and many more. Up to 4K, audio as MP3, with subtitles.</p></div>
+    <div class="card"><div class="ic">⚡</div><h3>Its own fast engine</h3><p>Files are written straight into one file over many connections. Fast connections take over work from slow ones, and <b>auto boost</b> adds connections while it helps.</p></div>
+    <div class="card"><div class="ic">⏯</div><h3>Pause, resume, change link</h3><p>Progress is saved every second. If a link expires, paste a new one and keep what is already downloaded.</p></div>
+    <div class="card"><div class="ic">🧲</div><h3>Torrents, no sharing</h3><p>Magnet links and .torrent files. Download only: PDM never uploads a single byte. Pick the files you want.</p></div>
+    <div class="card"><div class="ic">▶</div><h3>Watch while it downloads</h3><p>Watch a torrent's video as it downloads. The built-in player handles MKV, HEVC, AC-3/DTS, audio tracks and subtitles.</p></div>
+    <div class="card"><div class="ic">🌙</div><h3>Scheduler and "When done"</h3><p>Leave downloads to the night hours. Put the computer to sleep or shut it down when everything is finished.</p></div>
+    <div class="card"><div class="ic">🎨</div><h3>Your colours</h3><p>8 palettes or your own colour, dark and light themes. The button in the browser matches.</p></div>
   </div>
 
   <figure class="shot small">
-    <img src="img/gorunum.png" alt="Tercihler penceresinde Görünüm sekmesi: renk paletleri" width="1600" height="950">
+    <img src="img/speed.png" alt="Preferences, Speed tab: multi-connection downloading, auto boost and connections per file" width="1600" height="950">
   </figure>
 
-  <h2 id="kurulum">Kurulum</h2>
+  <h2 id="install">Install</h2>
   <ol class="steps">
-    <li><b>HizliIndir-Kurulum.exe</b> dosyasını <a href="https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe">indir</a> ve çalıştır.</li>
-    <li>Windows "bilinmeyen yayımcı" uyarısı verirse <b>Ek bilgi → Yine de çalıştır</b>'a bas. Program henüz dijital olarak imzalı değil; kodun tamamı <a href="https://github.com/mehmetonurlu/hizli-indir">GitHub'da</a> açık.</li>
-    <li>Program açılınca <b>Tercihler → Tarayıcı eklentileri → Eklentiyi kur</b>. Chrome, Edge, Brave, Opera ve Vivaldi desteklenir.</li>
+    <li><a href="https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe">Download</a> <b>PDM-Setup.exe</b> and run it.</li>
+    <li>If Windows says "Windows protected your PC", click <b>More info → Run anyway</b>. The app is not code-signed yet; all of its code is open on <a href="https://github.com/mehmetonurlu/personal-download-manager">GitHub</a>.</li>
+    <li>In PDM, open <b>Preferences → Browser extensions → Install extension</b>. Chrome, Edge, Brave, Opera and Vivaldi are supported.</li>
   </ol>
-  <p class="note">Yeni sürüm çıktığında aynı kurulumu çalıştırman yeterli: eski sürümü günceller, ayarların ve indirme listen korunur.</p>
+  <p class="note">To update, run the new installer: it updates PDM and keeps your settings and download list. Coming from <b>Hızlı İndir</b>? It is the same app with a new name, and the installer moves you over.</p>
 
-  <h2 id="sss">Sık sorulanlar</h2>
-  <details><summary>Gerçekten ücretsiz mi?</summary><p>Evet. Reklam, deneme süresi ya da üyelik yok. Kaynak kodu MIT lisansıyla açık; istersen kendin derleyebilirsin.</p></details>
-  <details><summary>Bilgilerimi bir yere gönderiyor mu?</summary><p>Hayır. Hızlı İndir'in bir sunucusu yok. Ayarların ve indirme listen yalnızca bilgisayarında durur. Program yalnızca indirdiğin sitelere, torrent indirirken eşlere ve izleyicilere, araçları (yt-dlp, FFmpeg…) güncellemek için de GitHub'a bağlanır.</p></details>
-  <details><summary>Torrent indirirken paylaşım yapıyor mu?</summary><p>Hayır. Kendi yazdığımız torrent motoru yalnızca indirir: eşlerin isteklerini yanıtlamaz, dışarıdan bağlantı kabul etmez.</p></details>
-  <details><summary>Netflix, Disney+ gibi sitelerden indirebilir miyim?</summary><p>Hayır. DRM korumalı platformlar desteklenmez. Lütfen yalnızca indirme hakkın olan içerikleri indir.</p></details>
-  <details><summary>Bir sorun buldum, nereye yazayım?</summary><p>GitHub'daki <a href="https://github.com/mehmetonurlu/hizli-indir/issues">Issues</a> sayfasına. Sürüm numarasını (Tercihler → Hakkında) da yazarsan daha hızlı çözülür.</p></details>
-
-  <section class="en">
-    <div class="pill">English</div>
-    <p><b>Hızlı İndir</b> ("Fast Download") is a free, open-source download manager for Windows 10/11. A browser extension puts a download button on videos; the app downloads from 1000+ sites, speeds up large files with multi-connection downloads, takes over browser downloads, and handles magnet/.torrent links in download-only mode (it never uploads). It also includes a player that can stream torrent videos while they download, a scheduler and colour themes. The interface is in Turkish. <a href="https://github.com/mehmetonurlu/hizli-indir/releases/latest/download/HizliIndir-Kurulum.exe">Download</a> · <a href="https://github.com/mehmetonurlu/hizli-indir">Source code</a></p>
-  </section>
+  <h2 id="faq">FAQ</h2>
+  <details><summary>Is it really free?</summary><p>Yes. No ads, no trial, no account. The source code is open under the MIT license, and you can build it yourself.</p></details>
+  <details><summary>Does it send my data anywhere?</summary><p>No. PDM has no server of its own. Your settings and download list stay on your computer. It only connects to the sites you download from, to torrent peers and trackers when you download a torrent, and to GitHub to update its tools (yt-dlp, FFmpeg…).</p></details>
+  <details><summary>Does it share when downloading torrents?</summary><p>No. PDM's torrent engine only downloads: it does not answer peers' requests and does not accept incoming connections.</p></details>
+  <details><summary>Why is it faster than my browser?</summary><p>Many servers limit the speed of each connection. PDM opens several connections to the same file and downloads different parts at once, moving work from slow connections to fast ones. It cannot go faster than your internet plan.</p></details>
+  <details><summary>Can I download from Netflix or Disney+?</summary><p>No. DRM-protected platforms are not supported. Please only download content you have the right to download.</p></details>
+  <details><summary>I found a problem. Where do I report it?</summary><p>On the <a href="https://github.com/mehmetonurlu/personal-download-manager/issues">Issues</a> page on GitHub. Mentioning your version (Preferences → About) helps.</p></details>
 </main>
 
-<footer>Hızlı İndir · Mehmet Onurlu tarafından Claude ile yapıldı<br><a href="https://github.com/mehmetonurlu/hizli-indir">GitHub</a><a href="https://github.com/mehmetonurlu/hizli-indir/releases">Sürümler</a><a href="https://github.com/mehmetonurlu/hizli-indir/blob/main/LICENSE">Lisans</a></footer>
+<footer>PDM · Personal Download Manager · Made by Mehmet Onurlu with Claude<br><a href="https://github.com/mehmetonurlu/personal-download-manager">GitHub</a><a href="https://github.com/mehmetonurlu/personal-download-manager/releases">Releases</a><a href="https://github.com/mehmetonurlu/personal-download-manager/blob/main/LICENSE">License</a></footer>
 
 <script>
 // Show the latest version number next to the download button (falls back silently).
-fetch('https://api.github.com/repos/mehmetonurlu/hizli-indir/releases/latest')
+fetch('https://api.github.com/repos/mehmetonurlu/personal-download-manager/releases/latest')
   .then(function (r) { return r.ok ? r.json() : null; })
-  .then(function (j) { if (j && j.tag_name) document.getElementById('ver').textContent = 'Sürüm ' + j.tag_name.replace(/^v/, ''); })
+  .then(function (j) { if (j && j.tag_name) document.getElementById('ver').textContent = 'Version ' + j.tag_name.replace(/^v/, ''); })
   .catch(function () {});
 </script>
 </body>
