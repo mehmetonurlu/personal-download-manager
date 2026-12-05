@@ -225,6 +225,22 @@ Within 15 minutes every running PDM shows "PDM 1.2.1 is ready to install". A cop
 the installed one (`dev\PDM.exe`) does not install updates. GitHub allows 60 unauthenticated
 API calls an hour per IP; PDM sends `If-None-Match`, so unchanged answers don't count.
 
+## Code signing (SignPath)
+
+The installer is to be signed through SignPath Foundation's free open-source program (see
+`CODE_SIGNING.md`). Only builds made by the **Build** workflow (`.github/workflows/build.yml`) can be
+signed, so a signed release goes like this:
+
+1. Raise `AppVersion`, commit, push, then push the tag (`git tag v1.2.2 && git push origin v1.2.2`).
+2. The workflow tests and builds `PDM-Setup.exe` and sends it to SignPath.
+3. Approve the signing request on app.signpath.io (you get an email).
+4. Download **PDM-Setup-signed** from the workflow run (Actions → Build → the run → Artifacts),
+   unzip it and attach `PDM-Setup.exe` to the release by hand.
+
+Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_ID` and the secret
+`SIGNPATH_API_TOKEN` (Settings → Secrets and variables → Actions). The SignPath project slug is
+`personal-download-manager` and the signing policy slug `release-signing`.
+
 ## Changes in third_party
 
 - `go-webview2/webview.go`: `CloseHandler` (hide to tray on close), `WindowOptions.Hidden` (start

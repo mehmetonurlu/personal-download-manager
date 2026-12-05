@@ -43,7 +43,7 @@
 ## Install
 
 1. Download [**PDM-Setup.exe**](https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe) and run it.
-2. The app is not code-signed yet, so Windows SmartScreen may warn you: click **More info → Run anyway**.
+2. The app is not code-signed yet (a free certificate from SignPath Foundation has been applied for, see the [code signing policy](CODE_SIGNING.md)), so Windows SmartScreen may warn you: click **More info → Run anyway**.
 3. In PDM, open **Preferences → Browser extensions → Install extension** to add the browser extension.
 
 Installing over an older version updates it and keeps your settings and download list.
@@ -73,6 +73,8 @@ Found a bug or have an idea? Open an [issue](https://github.com/mehmetonurlu/per
 ## License
 
 Copyright © 2026 Mehmet Onurlu. PDM is free software under the [GNU General Public License v3.0](LICENSE), with the additional terms in [NOTICE.md](NOTICE.md): forks must keep the author credit, must be marked as modified, and must use a different name and logo. The open-source components it uses and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+**[Code signing policy and privacy policy](CODE_SIGNING.md)**: PDM collects no data.
 
 The download techniques of the PDM engine were inspired by [Ghost Downloader 3](https://github.com/XiaoYouChR/Ghost-Downloader-3); PDM's engine is its own code, written in Go.
 

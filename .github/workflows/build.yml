@@ -1,0 +1,74 @@
+# Builds PDM-Setup.exe from the source in this repository and, once SignPath is set up,
+# sends it to SignPath for signing. It never publishes a release: download the result from
+# the workflow run (Actions → Build → the run → Artifacts) and attach it to the release by hand.
+#
+# Runs when a version tag (v1.2.3) is pushed, or by hand from the Actions tab.
+#
+# Signing is turned on by these repository settings (Settings → Secrets and variables → Actions):
+#   variable SIGNPATH_ORGANIZATION_ID   your SignPath organization id
+#   secret   SIGNPATH_API_TOKEN         API token of the SignPath CI user
+# Without them the workflow only builds (unsigned).
+name: Build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check a version tag matches AppVersion
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VER=$(grep -oP 'AppVersion = "\K[^"]+' internal/core/types.go)
+          if [ "v$VER" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match AppVersion $VER"; exit 1
+          fi
+
+      - name: Test
+        run: GOFLAGS=-mod=mod GOPROXY=off go test ./internal/...
+
+      - name: Build the installer
+        run: ./build.sh
+
+      - name: Upload the unsigned installer
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDM-Setup-unsigned
+          path: dist/PDM-Setup.exe
+          if-no-files-found: error
+
+      - name: Sign with SignPath (waits for manual approval)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: personal-download-manager
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Upload the signed installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDM-Setup-signed
+          path: signed/PDM-Setup.exe
+          if-no-files-found: error
