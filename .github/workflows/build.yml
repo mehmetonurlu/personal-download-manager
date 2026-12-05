@@ -22,12 +22,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.24.7' # the toolchain in go.mod
           cache: false
 
       - name: Check a version tag matches AppVersion
