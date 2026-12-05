@@ -1591,12 +1591,14 @@ function openPrefs(tab = 'general') {
     if (t === 'about') {
       b.innerHTML = `<div class="about"><img src="logo.svg" alt=""><h2>Personal Download Manager</h2><div class="cell-muted">PDM · version ${esc(S.version)}</div>
         <div class="credit">${ic('heart').replace('class="i ', 'style="width:13px;height:13px;vertical-align:-2px;color:var(--bad)" class="i ')} Made by <b>Mehmet Onurlu</b> with <b>Claude</b></div>
+        <div class="legal">Copyright © 2026 Mehmet Onurlu · Free software under the <a href="#" id="pLic">GNU GPL v3</a> with additional terms. No warranty.</div>
         <div id="pUpd">${updateCardHtml()}</div>
         <div class="upd-opt">${opt('Check for updates automatically', 'Every 15 minutes. A new version is downloaded in the background; it is installed only when you click “Restart and update”.', sw('autoCheckApp'))}</div>
         <p class="sub" style="max-width:460px;margin:18px auto;line-height:1.6">A free, ad-free, open-source download manager that downloads videos and files fast over many connections. Files use PDM's own engine; videos use yt-dlp, with aria2, FFmpeg and Deno behind the scenes.<br><br>DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported. Only download content you have the right to download.</p>
         <button class="btn outline" id="pQuit">${ic('power')}Quit PDM completely</button></div>`;
       bindSwitches(b);
       bindUpd();
+      $('#pLic', ov).onclick = (e) => { e.preventDefault(); api('/api/open-url', { url: 'https://github.com/mehmetonurlu/personal-download-manager/blob/main/NOTICE.md' }).catch((er) => toast(er.message, 'error')); };
       $('#pQuit', ov).onclick = () => {
         const active = [...S.downloads.values()].some((d) => ACTIVE.has(d.status));
         if (!active || confirm('Running downloads will be paused. Quit anyway?')) api('/api/quit', {});

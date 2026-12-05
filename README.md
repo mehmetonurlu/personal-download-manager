@@ -72,7 +72,7 @@ Found a bug or have an idea? Open an [issue](https://github.com/mehmetonurlu/per
 
 ## License
 
-PDM is released under the [MIT License](LICENSE). The open-source components it uses and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+Copyright © 2026 Mehmet Onurlu. PDM is free software under the [GNU General Public License v3.0](LICENSE), with the additional terms in [NOTICE.md](NOTICE.md): forks must keep the author credit, must be marked as modified, and must use a different name and logo. The open-source components it uses and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 The download techniques of the PDM engine were inspired by [Ghost Downloader 3](https://github.com/XiaoYouChR/Ghost-Downloader-3); PDM's engine is its own code, written in Go.
 

@@ -1,6 +1,6 @@
 # Third-party components
 
-PDM's own code is [MIT](LICENSE) licensed. The components below come with their own licenses.
+PDM's own code is licensed under [GPL-3.0](LICENSE) with the additional terms in [NOTICE.md](NOTICE.md). The components below come with their own licenses.
 
 ## Go libraries included with the source (`third_party/`)
 

@@ -96,7 +96,7 @@ func versionInfo(desc, product, ver, orig string) []byte {
 		strNode("FileDescription", desc),
 		strNode("FileVersion", ver+".0"),
 		strNode("InternalName", strings.TrimSuffix(orig, ".exe")),
-		strNode("LegalCopyright", "MIT License"),
+		strNode("LegalCopyright", "Copyright © 2026 Mehmet Onurlu. GPL-3.0"),
 		strNode("OriginalFilename", orig),
 		strNode("ProductName", product),
 		strNode("ProductVersion", ver),
