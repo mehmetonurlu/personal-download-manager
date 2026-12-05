@@ -33,6 +33,7 @@
 - **Watch while it downloads.** For torrents with video: *Just watch*, *Watch and download* or *Just download*. The built-in player converts MKV, HEVC, AC-3/DTS on the fly, with audio track and subtitle choice.
 - **HTTP, HTTPS and FTP** links.
 - **Scheduler and "When done".** Leave downloads to the night hours; put the computer to sleep or shut it down when everything is finished.
+- **Updates itself.** New versions are found within 15 minutes, downloaded in the background and installed with one click (*Restart and update*); unfinished downloads continue afterwards.
 - **Clipboard detection, per-download speed limits, statistics, colour themes** (8 palettes or your own colour, dark and light).
 
 <p align="center">

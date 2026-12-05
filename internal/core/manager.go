@@ -61,6 +61,7 @@ type job struct {
 type Manager struct {
 	mu           sync.Mutex
 	saveMu       sync.Mutex // one Save at a time: the files are written in the order the snapshots were taken
+	appUpd       *AppUpdater
 	dataDir      string
 	settings     Settings
 	downloads    map[string]*Download
@@ -101,6 +102,13 @@ func NewManager(dataDir string, tools Tools, defaultDownloadDir string, p Platfo
 	}
 	m.comps = NewComponents(tools, func(list []ComponentInfo) { m.Broker.Publish("components", list) })
 	m.comps.Swap = m.swapTools
+	m.appUpd = NewAppUpdater(filepath.Join(dataDir, "update"))
+	m.appUpd.OnEvent = func(i AppUpdateInfo) { m.Broker.Publish("appUpdate", i) }
+	m.appUpd.OnFound = func(i AppUpdateInfo) {
+		if m.platform != nil {
+			m.platform.Notify("PDM "+i.Latest+" is ready", "Open PDM and click “Restart and update”. Your downloads continue after the update.")
+		}
+	}
 	_ = os.MkdirAll(dataDir, 0o755)
 	_ = os.MkdirAll(m.cookieDir(), 0o700)
 	m.settings = DefaultSettings(defaultDownloadDir)
@@ -114,6 +122,14 @@ func NewManager(dataDir string, tools Tools, defaultDownloadDir string, p Platfo
 }
 
 func (m *Manager) Components() *Components { return m.comps }
+
+// AppUpdater checks for and downloads new versions of PDM itself.
+func (m *Manager) AppUpdater() *AppUpdater { return m.appUpd }
+
+// AppUpdateLoop checks for new PDM versions every 15 minutes while the setting is on.
+func (m *Manager) AppUpdateLoop() {
+	m.appUpd.Loop(func() bool { return m.Settings().AutoCheckApp })
+}
 
 // UIConnected reports whether the interface is connected to the live event stream.
 func (m *Manager) UIConnected() bool { return m.Broker.Count() > 0 }

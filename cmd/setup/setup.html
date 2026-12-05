@@ -100,8 +100,8 @@
   </section>
 
   <section class="page" data-p="2">
-    <h2>Installing…</h2>
-    <p class="sub">This can take a few minutes, depending on your connection.</p>
+    <h2 id="pTitle">Installing…</h2>
+    <p class="sub" id="pSub">This can take a few minutes, depending on your connection.</p>
     <div class="prog"><div class="bar"><i id="bar"></i></div><div class="ptxt"><span id="ptxt">Preparing…</span><span id="ppct">0%</span></div></div>
     <div class="log" id="log"></div>
     <div class="err" id="err"></div>
@@ -139,6 +139,15 @@
       $('bInstall').textContent = 'Update';
       $('oComp').closest('label').querySelector('b').textContent = 'Download missing components now';
     }
+    if (info.auto) {
+      // update mode (started by the app): install with the current options, then start PDM again
+      dir = info.auto.dir;
+      $('pTitle').textContent = 'Updating PDM to ' + info.version + '…';
+      $('pSub').textContent = 'PDM will open again by itself in a few seconds. Your settings, download list and unfinished downloads are kept.';
+      go(2);
+      window.install({ dir, desktop: !!info.auto.desktop, autostart: !!info.auto.autostart, components: false });
+      return;
+    }
     if (info.legacy) {
       $('warnTip').style.display = 'block';
       $('warnTip').innerHTML = '<b>Browser extension:</b> restart your browser once, so the Hızlı İndir extension is replaced by the PDM extension.';
@@ -158,6 +167,7 @@
     el.className = state; el.textContent = text;
   }
   function installDone(warn) {
+    if (info.auto) { setProgress(100, 'Starting PDM…'); setTimeout(() => window.finishSetup(true), 700); return; }
     if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = ($('warnTip').innerHTML ? $('warnTip').innerHTML + '<br>' : '') + '<b>Note:</b> ' + warn; }
     setTimeout(() => go(3), 500);
   }
@@ -167,7 +177,7 @@
   }
   function finish() { window.finishSetup($('oLaunch').checked); }
   function cancelSetup() { window.finishSetup(false); }
-  function closeSetup() { window.finishSetup(false); }
+  function closeSetup() { window.finishSetup(!!info.auto); }
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => { if (e.key === 'F5' || (e.ctrlKey && /^[rpf]$/i.test(e.key))) e.preventDefault(); });
   init();

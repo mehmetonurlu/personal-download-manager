@@ -165,6 +165,8 @@ const S = {
   browsers: [],
   palettes: [],
   afterDone: '',
+  appUpdate: {},
+  updHidden: '', // "Later" was clicked for this version (until the app restarts)
 };
 
 const CATS = [
@@ -699,20 +701,103 @@ function renderStatus() {
 }
 function renderBanner() {
   const el = $('#banner');
-  const key = JSON.stringify(S.components.map((c) => [c.id, c.installed, c.busy, Math.round(c.progress || 0), c.error || ''])) + S.os;
+  const u = S.appUpdate || {};
+  const key = JSON.stringify(S.components.map((c) => [c.id, c.installed, c.busy, Math.round(c.progress || 0), c.error || ''])) + S.os +
+    JSON.stringify([u.available, u.latest, u.state, Math.round(u.progress || 0), u.hasAsset, S.updHidden]);
   if (el._key === key) return;
   el._key = key;
+  el.innerHTML = updateBannerHtml() + compBannerHtml();
+  const bm = $('#bInstMissing');
+  if (bm) bm.onclick = () => api('/api/components/install', { id: 'missing' }).catch((e) => toast(e.message, 'error'));
+  const bu = $('#bUpdNow');
+  if (bu) bu.onclick = () => installAppUpdate();
+  const bn = $('#bUpdNotes');
+  if (bn) bn.onclick = () => showReleaseNotes();
+  const bl = $('#bUpdLater');
+  if (bl) bl.onclick = () => { S.updHidden = u.latest; renderBanner(); };
+}
+function compBannerHtml() {
   const missing = S.components.filter((c) => !c.installed && (c.id === 'ffmpeg' || c.id === 'deno' || c.id === 'ytdlp'));
-  if (!missing.length || S.os !== 'windows' && !missing.some((c) => c.id === 'ytdlp')) { el.innerHTML = ''; return; }
+  if (!missing.length || S.os !== 'windows' && !missing.some((c) => c.id === 'ytdlp')) return '';
   const busy = missing.filter((c) => c.busy);
   if (busy.length) {
     const avg = busy.reduce((s, c) => s + (c.progress || 0), 0) / busy.length;
-    el.innerHTML = `<div class="banner">${ic('package')}<div class="txt"><b>Downloading extra components…</b><span>${busy.map((c) => esc(c.name)).join(', ')} — this only happens once.</span></div><div class="bar"><i style="width:${avg}%"></i></div><b class="num">${avg.toFixed(0)}%</b></div>`;
-    return;
+    return `<div class="banner">${ic('package')}<div class="txt"><b>Downloading extra components…</b><span>${busy.map((c) => esc(c.name)).join(', ')} — this only happens once.</span></div><div class="bar"><i style="width:${avg}%"></i></div><b class="num">${avg.toFixed(0)}%</b></div>`;
   }
   const err = missing.find((c) => c.error);
-  el.innerHTML = `<div class="banner">${ic('package')}<div class="txt"><b>${missing.map((c) => esc(c.name)).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing</b><span>${err ? esc(err.error) : 'Needed for every YouTube quality and for MP3 conversion. Downloaded once.'}</span></div><button class="btn primary sm" id="bInstMissing">${ic('download')}Install now</button></div>`;
-  $('#bInstMissing').onclick = () => api('/api/components/install', { id: 'missing' }).catch((e) => toast(e.message, 'error'));
+  return `<div class="banner">${ic('package')}<div class="txt"><b>${missing.map((c) => esc(c.name)).join(' and ')} ${missing.length === 1 ? 'is' : 'are'} missing</b><span>${err ? esc(err.error) : 'Needed for every YouTube quality and for MP3 conversion. Downloaded once.'}</span></div><button class="btn primary sm" id="bInstMissing">${ic('download')}Install now</button></div>`;
+}
+
+// ---------------- app updates ----------------
+function updateBannerHtml() {
+  const u = S.appUpdate || {};
+  if (!u.available || (S.updHidden === u.latest && u.state !== 'installing')) return '';
+  const v = esc(u.latest);
+  if (u.state === 'installing') {
+    return `<div class="banner upd">${ic('refresh')}<div class="txt"><b>Installing PDM ${v}…</b><span>PDM closes and opens again by itself in a few seconds.</span></div><div class="spin"></div></div>`;
+  }
+  if (u.state === 'downloading') {
+    const p = u.progress || 0;
+    return `<div class="banner upd">${ic('download')}<div class="txt"><b>Downloading PDM ${v}…</b><span>${u.size ? fmtBytes(u.size) + ' · ' : ''}in the background, you can keep using the app.</span></div><div class="bar"><i style="width:${p}%"></i></div><b class="num">${p.toFixed(0)}%</b></div>`;
+  }
+  const ready = u.state === 'ready';
+  const notes = u.notes ? `<button class="btn ghost sm" id="bUpdNotes">What's new</button>` : '';
+  const later = `<button class="btn ghost sm" id="bUpdLater" title="Hide until PDM restarts">Later</button>`;
+  if (!u.hasAsset) {
+    return `<div class="banner upd">${ic('info')}<div class="txt"><b>PDM ${v} is available</b><span>${u.error ? esc(u.error) : 'This release has no installer attached yet.'}</span></div>${notes}<button class="btn primary sm" id="bUpdNotes">${ic('external')}Open release page</button>${later}</div>`;
+  }
+  return `<div class="banner upd">${ic('refresh')}<div class="txt"><b>PDM ${v} is ${ready ? 'ready to install' : 'available'}</b><span>${u.error ? esc(u.error) : ready ? 'PDM restarts once; unfinished downloads continue where they stopped.' : 'Click Update to download and install it.'}</span></div>${notes}<button class="btn primary sm" id="bUpdNow">${ic(ready ? 'refresh' : 'download')}${ready ? 'Restart and update' : 'Update'}</button>${later}</div>`;
+}
+let updInstalling = false;
+async function installAppUpdate() {
+  if (updInstalling) return;
+  const active = [...S.downloads.values()].filter((d) => ACTIVE.has(d.status)).length;
+  if (active && !confirm(`${active} download${active === 1 ? ' is' : 's are'} running. ${active === 1 ? 'It' : 'They'} will pause for the update and continue by themselves when PDM opens again. Update now?`)) return;
+  updInstalling = true;
+  if ((S.appUpdate || {}).state !== 'ready') toast('Downloading the update…', 'info', 2500);
+  try {
+    await api('/api/app-update/install', {});
+  } catch (e) {
+    toast(e.message, 'error', 9000);
+  }
+  updInstalling = false;
+}
+async function checkAppUpdate(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const u = await api('/api/app-update/check', {});
+    S.appUpdate = u; S.updHidden = '';
+    if (!u.available) toast(`PDM is up to date (version ${S.version})`, 'success');
+    else if (u.state === 'ready') toast(`PDM ${u.latest} is ready to install`, 'success', 6000, { label: 'Restart and update', run: installAppUpdate });
+    else toast(`PDM ${u.latest} is available${u.hasAsset ? ', downloading…' : ''}`, 'info');
+    renderBanner();
+  } catch (e) { toast(e.message, 'error', 6000); }
+  if (btn) btn.disabled = false;
+}
+function showReleaseNotes() {
+  const u = S.appUpdate || {};
+  if (!u.notes) { api('/api/open-url', { url: u.pageUrl }).catch(() => {}); return; }
+  const ov = modal(`<div class="modal-head"><h3>What's new in PDM ${esc(u.latest)}</h3>${u.published ? `<span class="cell-muted" style="font-size:12.5px">${esc(fmtDate(u.published))}</span>` : ''}</div>
+    <div class="modal-body"><div class="rel-notes">${esc(u.notes)}</div></div>
+    <div class="modal-foot"><button class="btn ghost" data-page>${ic('external')}On GitHub</button><span style="flex:1"></span><button class="btn outline" data-x>Close</button>${u.available && u.hasAsset ? `<button class="btn primary" data-ok>${ic('refresh')}${u.state === 'ready' ? 'Restart and update' : 'Update'}</button>` : ''}</div>`);
+  $('.modal', ov).style.width = '560px';
+  $('[data-x]', ov).onclick = () => ov.close();
+  $('[data-page]', ov).onclick = () => api('/api/open-url', { url: u.pageUrl }).catch((e) => toast(e.message, 'error'));
+  const ok = $('[data-ok]', ov);
+  if (ok) ok.onclick = () => { ov.close(); installAppUpdate(); };
+}
+function updateCardHtml() {
+  const u = S.appUpdate || {};
+  let line;
+  if (u.checking) line = 'Checking…';
+  else if (u.available) line = u.state === 'ready' ? `<b style="color:var(--accent)">PDM ${esc(u.latest)} is ready to install</b>` : u.state === 'downloading' ? `Downloading PDM ${esc(u.latest)}… ${Math.round(u.progress || 0)}%` : `<b style="color:var(--accent)">PDM ${esc(u.latest)} is available</b>`;
+  else if (u.lastCheck) line = `You have the latest version · checked ${esc(ago(u.lastCheck))}`;
+  else line = 'Not checked yet';
+  const err = u.error ? `<div class="d" style="color:var(--bad);margin-top:4px">${esc(u.error)}</div>` : '';
+  const btns = u.available && u.hasAsset
+    ? `${u.notes ? `<button class="btn ghost sm" data-u="notes">What's new</button>` : ''}<button class="btn primary sm" data-u="install" ${u.state === 'downloading' || u.state === 'installing' ? 'disabled' : ''}>${ic('refresh')}${u.state === 'ready' ? 'Restart and update' : 'Update'}</button>`
+    : `<button class="btn outline sm" data-u="check" ${u.checking ? 'disabled' : ''}>${ic('refresh')}Check for updates</button>`;
+  return `<div class="upd-card"><div class="t"><b>Updates</b><span>${line}</span>${err}</div><div class="b">${btns}</div></div>`;
 }
 
 // ---------------- delete confirm ----------------
@@ -1506,13 +1591,31 @@ function openPrefs(tab = 'general') {
     if (t === 'about') {
       b.innerHTML = `<div class="about"><img src="logo.svg" alt=""><h2>Personal Download Manager</h2><div class="cell-muted">PDM · version ${esc(S.version)}</div>
         <div class="credit">${ic('heart').replace('class="i ', 'style="width:13px;height:13px;vertical-align:-2px;color:var(--bad)" class="i ')} Made by <b>Mehmet Onurlu</b> with <b>Claude</b></div>
+        <div id="pUpd">${updateCardHtml()}</div>
+        <div class="upd-opt">${opt('Check for updates automatically', 'Every 15 minutes. A new version is downloaded in the background; it is installed only when you click “Restart and update”.', sw('autoCheckApp'))}</div>
         <p class="sub" style="max-width:460px;margin:18px auto;line-height:1.6">A free, ad-free, open-source download manager that downloads videos and files fast over many connections. Files use PDM's own engine; videos use yt-dlp, with aria2, FFmpeg and Deno behind the scenes.<br><br>DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported. Only download content you have the right to download.</p>
         <button class="btn outline" id="pQuit">${ic('power')}Quit PDM completely</button></div>`;
+      bindSwitches(b);
+      bindUpd();
       $('#pQuit', ov).onclick = () => {
         const active = [...S.downloads.values()].some((d) => ACTIVE.has(d.status));
         if (!active || confirm('Running downloads will be paused. Quit anyway?')) api('/api/quit', {});
       };
     }
+  }
+
+  function bindUpd() {
+    const el = $('#pUpd', ov); if (!el) return;
+    el.querySelectorAll('[data-u]').forEach((x) => (x.onclick = () => {
+      if (x.dataset.u === 'check') checkAppUpdate(x);
+      else if (x.dataset.u === 'notes') showReleaseNotes();
+      else installAppUpdate();
+    }));
+  }
+  function drawUpd() {
+    const el = $('#pUpd', ov); if (!el) return;
+    el.innerHTML = updateCardHtml();
+    bindUpd();
   }
 
   function drawComps() {
@@ -1589,7 +1692,7 @@ function openPrefs(tab = 'general') {
     if (ev.state === 'done') loadBrowsers(); else drawBrowsers();
   }
 
-  ov.ctl = { show, drawComps, drawBrowsers, loadBrowsers, extEvent, get tab() { return cur; } };
+  ov.ctl = { show, drawComps, drawUpd, drawBrowsers, loadBrowsers, extEvent, get tab() { return cur; } };
   ov.onclose = () => { prefsOv = null; };
   show(tab);
 }
@@ -1733,6 +1836,10 @@ function connectEvents() {
         if (prefsOv && prefsOv.ctl.tab === 'comp') prefsOv.ctl.drawComps();
         break;
       case 'toast': toast(m.data.msg, m.data.kind || 'info'); break;
+      case 'appUpdate':
+        S.appUpdate = m.data; renderBanner();
+        if (prefsOv && document.body.contains(prefsOv) && prefsOv.ctl.tab === 'about') prefsOv.ctl.drawUpd();
+        break;
       case 'external':
         openAdd({ url: m.data.pageUrl, mediaUrl: m.data.mediaUrl, referer: m.data.referer, cookieId: m.data.cookieId, file: m.data.file, userAgent: m.data.userAgent, browser: m.data.browser, analysis: m.data.analysis });
         break;
@@ -1767,6 +1874,8 @@ async function loadState() {
     const st = await api('/api/state');
     S.settings = st.settings; S.components = st.components; S.version = st.version; S.os = st.os;
     S.palettes = st.palettes || []; S.afterDone = st.afterDone || '';
+    S.appUpdate = st.appUpdate || {};
+    if (st.justUpdated) toast(`PDM was updated to version ${st.version}`, 'success', 8000);
     S.downloads = new Map(st.downloads.map((d) => [d.id, d]));
     applyTheme();
     render();

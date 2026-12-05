@@ -5,7 +5,7 @@ import "time"
 const (
 	AppName    = "Personal Download Manager"
 	AppID      = "pdm"
-	AppVersion = "1.1.0"
+	AppVersion = "1.2.0"
 	BasePort   = 41730
 	PortCount  = 10
 )
@@ -37,6 +37,7 @@ type Settings struct {
 	Notify            bool   `json:"notify"`
 	Theme             string `json:"theme"` // dark | light
 	AutoUpdateYtdlp   bool   `json:"autoUpdateYtdlp"`
+	AutoCheckApp      bool   `json:"autoCheckApp"` // look for new PDM versions every 15 minutes
 	LastUpdateCheck   int64  `json:"lastUpdateCheck"`
 	TrayHintShown     bool   `json:"trayHintShown"`
 	SubfolderByType   bool   `json:"subfolderByType"`
@@ -70,6 +71,7 @@ func DefaultSettings(downloadDir string) Settings {
 		Notify:           true,
 		Theme:            "dark",
 		AutoUpdateYtdlp:  true,
+		AutoCheckApp:     true,
 		CaptureDownloads: true,
 		CaptureSkipExts:  "jpg jpeg png gif webp svg ico bmp avif",
 		Palette:          "blue",
@@ -243,6 +245,12 @@ type Platform interface {
 	// Power puts the computer to "sleep" or "shutdown".
 	Power(action string) error
 	Quit()
+}
+
+// AppInstaller is implemented by platforms that can install a downloaded PDM update:
+// they start the installer in update mode and close the app.
+type AppInstaller interface {
+	InstallAppUpdate(setupPath string) error
 }
 
 // ExtAutoInstaller is implemented by platforms that can load the unpacked extension into a

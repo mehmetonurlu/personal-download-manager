@@ -4,6 +4,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -224,6 +226,48 @@ func (p *platform) OpenInPlayer(url string) error { return win.OpenInPlayer(url)
 
 func (p *platform) SetTorrentHandler(on bool) error { return win.SetTorrentHandler(p.exe, on) }
 
+var _ core.AppInstaller = (*platform)(nil)
+
+// InstallAppUpdate starts the downloaded installer in update mode and closes the app.
+// The installer waits until this copy has exited (and saved the list), installs the new
+// version over it and starts it again; downloads continue where they stopped.
+func (p *platform) InstallAppUpdate(setup string) error {
+	dir := filepath.Dir(p.exe)
+	if inst := win.InstalledDir(); inst == "" || !strings.EqualFold(filepath.Clean(inst), filepath.Clean(dir)) {
+		return errors.New("This copy of PDM was not installed with PDM Setup (a development build?), so it cannot update itself. Run the new PDM-Setup.exe instead.")
+	}
+	cmd := exec.Command(setup, "--update", "--dir", dir)
+	cmd.Dir = filepath.Dir(setup)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("the installer could not be started: %v", err)
+	}
+	_ = cmd.Process.Release()
+	go func() {
+		time.Sleep(500 * time.Millisecond) // let the answer reach the interface
+		p.Quit()
+	}()
+	return nil
+}
+
+// checkUpdateFromTray runs "Check for updates" from the tray menu and answers with a notification.
+func (p *platform) checkUpdateFromTray() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	info, err := p.m.AppUpdater().Check(ctx, true)
+	switch {
+	case err != nil:
+		p.Notify("Could not check for updates", err.Error())
+	case !info.Available:
+		p.Notify("PDM is up to date", "You have the latest version ("+core.AppVersion+").")
+	case info.State == "ready":
+		p.Notify("PDM "+info.Latest+" is ready", "Open PDM and click “Restart and update”.")
+	case info.HasAsset:
+		p.Notify("PDM "+info.Latest+" is available", "It is being downloaded in the background. You will be told when it is ready.")
+	default:
+		p.Notify("PDM "+info.Latest+" is available", "Open PDM → Preferences → About to see it.")
+	}
+}
+
 func (p *platform) Quit() {
 	p.quitting.Store(true)
 	if p.w != nil {
@@ -341,11 +385,12 @@ func main() {
 	p.tray.OnBalloonClick = p.onBalloonClick
 	p.tray.Menu = []win.MenuItem{
 		{Text: "Open PDM", Default: true, OnClick: p.show},
-		{Text: "Yeni indirme…", OnClick: func() { p.show(); m.Broker.Publish("openAdd", nil) }},
+		{Text: "New download…", OnClick: func() { p.show(); m.Broker.Publish("openAdd", nil) }},
 		{},
 		{Text: "Pause all", OnClick: func() { go m.PauseAll() }},
 		{Text: "Resume all", OnClick: func() { go m.ResumeAll() }},
 		{},
+		{Text: "Check for updates", OnClick: func() { go p.checkUpdateFromTray() }},
 		{Text: "Exit", OnClick: func() { p.Quit() }},
 	}
 
@@ -392,6 +437,7 @@ func main() {
 
 // background installs missing components, checks for yt-dlp updates and keeps the tray tip fresh.
 func background(m *core.Manager, p *platform) {
+	go m.AppUpdateLoop() // new PDM versions: right after the start, then every 15 minutes
 	comps := m.Components()
 	comps.Refresh()
 	for _, id := range comps.Missing() {

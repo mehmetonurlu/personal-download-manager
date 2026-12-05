@@ -476,3 +476,14 @@ textarea.inp:focus { border-color: var(--accent); }
 .d-stats svg { width: 14px; height: 14px; color: var(--accent); }
 .d-stats span { color: var(--faint); }
 .d-stats b { font-weight: 650; }
+
+/* app updates */
+.banner + .banner { margin-top: 8px; }
+.banner.upd { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.banner.upd > svg { color: var(--accent); }
+.rel-notes { white-space: pre-wrap; font-size: 13px; line-height: 1.55; max-height: 52vh; overflow-y: auto; color: var(--text); }
+.upd-card { display: flex; align-items: center; gap: 14px; text-align: left; max-width: 520px; margin: 22px auto 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); }
+.upd-card .t { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.upd-card .t span { color: var(--muted); font-size: 12.5px; }
+.upd-card .b { display: flex; gap: 6px; }
+.upd-opt { max-width: 520px; margin: 6px auto 0; text-align: left; }

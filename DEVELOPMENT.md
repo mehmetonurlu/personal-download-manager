@@ -58,6 +58,7 @@ actions such as picking a folder or opening a file are only printed to the termi
 - `runner.go` — yt-dlp / aria2 command lines and reading progress from their output
 - `analyze.go` — link analysis (qualities, size estimates, file links, `ftp://` links)
 - `components.go` — downloading and updating yt-dlp/aria2/FFmpeg/Deno
+- `appupdate.go` — updates of PDM itself from GitHub Releases (see "Publishing a release")
 - `server.go` — the local HTTP API used by the interface and the extension (`/api/...`)
 - `scheduler.go` — scheduler (time window, days) and "When done" (sleep / shut down, 60 s countdown)
 - `theme.go` — colour palettes (`Palettes`); the interface and the extension take their colours from here
@@ -198,6 +199,32 @@ Up to 1.0.8 the app was **Hızlı İndir** (`HizliIndir.exe`, data in `%LOCALAPP
 - **The button on videos:** `extension/content.js` (style, size, default position: `spot()`). After
   changing it, press PDM's **reload** (↻) icon on the browser's extensions page.
 
+## Publishing a release (automatic updates)
+
+Installed copies of PDM (1.2.0 and later) look at the **latest release** of
+`mehmetonurlu/personal-download-manager` on GitHub 20 seconds after they start and then every
+**15 minutes** (Preferences → About → *Check for updates automatically*; the tray menu and the
+*Check for updates* button check at once). When the release is newer than the running version,
+its `PDM-Setup.exe` is downloaded in the background into `update\` in the data folder and checked
+(size, `MZ` header and the SHA-256 GitHub lists for the asset). The user then sees a banner:
+**Restart and update** runs the installer with `--update --dir <install folder>`; it waits for PDM
+to close (the list is saved, running downloads stop), installs with the current options (desktop
+icon, start with Windows) without asking anything, and starts PDM again with `--updated`.
+Unfinished downloads resume by themselves.
+
+To publish a version:
+
+1. Raise `AppVersion` in `internal/core/types.go` (e.g. `1.2.1`) and run `build.bat`.
+2. On GitHub: **Releases → Draft a new release**. Tag: **`v1.2.1`** (the same number, `v` in
+   front is fine). Title and notes are free; the notes appear in the app under *What's new*.
+3. Attach **`dist\PDM-Setup.exe`** with exactly that name (the name the app looks for).
+   Other files (a source zip…) may be attached too.
+4. Publish. Drafts and pre-releases are ignored, so you can prepare a release safely.
+
+Within 15 minutes every running PDM shows "PDM 1.2.1 is ready to install". A copy that is not
+the installed one (`dev\PDM.exe`) does not install updates. GitHub allows 60 unauthenticated
+API calls an hour per IP; PDM sends `If-None-Match`, so unchanged answers don't count.
+
 ## Changes in third_party
 
 - `go-webview2/webview.go`: `CloseHandler` (hide to tray on close), `WindowOptions.Hidden` (start
@@ -211,6 +238,12 @@ Up to 1.0.8 the app was **Hızlı İndir** (`HizliIndir.exe`, data in `%LOCALAPP
 - DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported.
 
 ## Release notes
+
+### 1.2.0
+- **Automatic updates:** PDM checks GitHub for a new version every 15 minutes, downloads it in the
+  background and shows **Restart and update**. Check by hand in Preferences → About or from the tray
+  menu. The installer has a silent update mode (`--update`) and starts PDM again by itself.
+- Tray menu: *Check for updates*; "New download…" was still in Turkish.
 
 ### 1.1.0
 - **New name:** Hızlı İndir is now **Personal Download Manager (PDM)**. The installer replaces the old

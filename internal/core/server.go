@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,6 +38,10 @@ type Server struct {
 	clipMu     sync.Mutex
 	clipSeen   map[string]time.Time
 	extAutoMu  sync.Mutex // one automatic extension install at a time
+
+	// JustUpdated is set when the installer restarted the app after an update; the
+	// interface shows "PDM was updated" once.
+	JustUpdated atomic.Bool
 }
 
 // KeyHeader carries the secret that proves a request comes from our own extension
@@ -161,6 +166,9 @@ func (s *Server) Serve(l net.Listener) error {
 	api("/api/components/install", s.hCompInstall)
 	api("/api/components/refresh", s.hCompRefresh)
 	api("/api/check-updates", s.hCheckUpdates)
+	api("/api/app-update", s.hAppUpdate)
+	api("/api/app-update/check", s.hAppUpdateCheck)
+	api("/api/app-update/install", s.hAppUpdateInstall)
 	api("/api/ext/add", s.hExtAdd)
 	api("/api/ext/download/check", s.hExtDownloadCheck)
 	api("/api/ext/download", s.hExtDownload)
@@ -204,7 +212,7 @@ func (s *Server) allowedOrigin(o string) bool {
 // (the browser asks first and we refuse their origin).
 var readOnly = map[string]bool{
 	"/api/ping": true, "/api/state": true, "/api/events": true, "/api/settings": true,
-	"/api/browsers": true, "/api/ext/capture": true,
+	"/api/browsers": true, "/api/ext/capture": true, "/api/app-update": true,
 }
 
 func isExtOrigin(o string) bool {
@@ -329,14 +337,16 @@ func (s *Server) hPing(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) hState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{
-		"version":    AppVersion,
-		"port":       s.Port,
-		"os":         runtime.GOOS,
-		"settings":   s.M.Settings(),
-		"downloads":  s.M.List(),
-		"components": s.M.Components().List(),
-		"palettes":   Palettes,
-		"afterDone":  s.M.AfterDone(),
+		"version":     AppVersion,
+		"port":        s.Port,
+		"os":          runtime.GOOS,
+		"settings":    s.M.Settings(),
+		"downloads":   s.M.List(),
+		"components":  s.M.Components().List(),
+		"palettes":    Palettes,
+		"afterDone":   s.M.AfterDone(),
+		"appUpdate":   s.M.AppUpdater().Info(),
+		"justUpdated": s.JustUpdated.Swap(false),
 	})
 }
 
@@ -642,6 +652,44 @@ func (s *Server) hCheckUpdates(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"current": cur, "latest": latest, "update": cur != "" && cur != latest})
 }
 
+func (s *Server) hAppUpdate(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.M.AppUpdater().Info())
+}
+
+// hAppUpdateCheck: "Check for updates" (a new version is downloaded right away).
+func (s *Server) hAppUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	info, err := s.M.AppUpdater().Check(ctx, true)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, info)
+}
+
+// hAppUpdateInstall downloads the new version if needed, starts its installer and closes the app.
+func (s *Server) hAppUpdateInstall(w http.ResponseWriter, r *http.Request) {
+	inst, ok := s.Platform.(AppInstaller)
+	if !ok {
+		writeErr(w, errors.New("Updates can only be installed in the Windows app."))
+		return
+	}
+	upd := s.M.AppUpdater()
+	p, err := upd.Prepare()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	upd.SetInstalling(true)
+	if err := inst.InstallAppUpdate(p); err != nil {
+		upd.SetInstalling(false)
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 // HandleExternal processes a link coming from our extension (which proved itself with the key).
 func (s *Server) HandleExternal(req ExtRequest) { s.handleExternal(req, true) }
 
@@ -911,6 +959,9 @@ func (s *Server) HandleArgs(args []string) {
 		for _, a := range args {
 			if a == "--tray" {
 				return
+			}
+			if a == "--updated" {
+				s.JustUpdated.Store(true)
 			}
 		}
 		s.Platform.ShowWindow()

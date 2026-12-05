@@ -49,7 +49,48 @@ var (
 	hwnd     uintptr
 	busy     sync.Mutex
 	finalDir string
+
+	// update mode: started by the app itself ("Restart and update"). Installs over the
+	// current installation with its current options and starts the app again.
+	updateMode bool
+	updateDir  string
 )
+
+// parseArgs reads --update and --dir <folder>.
+func parseArgs(args []string) {
+	for i := 0; i < len(args); i++ {
+		switch strings.ToLower(args[i]) {
+		case "--update":
+			updateMode = true
+		case "--dir":
+			if i+1 < len(args) {
+				updateDir = args[i+1]
+				i++
+			}
+		}
+	}
+}
+
+// currentOptions are the options of the existing installation (for update mode).
+func currentOptions() options {
+	dir := updateDir
+	if strings.TrimSpace(dir) == "" {
+		dir = defaultDir()
+	}
+	o := options{Dir: dir}
+	if _, err := os.Stat(win.DesktopShortcut()); err == nil {
+		o.Desktop = true
+	}
+	if b, err := os.ReadFile(filepath.Join(core.DefaultDataDir(), "settings.json")); err == nil {
+		var s struct {
+			StartWithWindows bool `json:"startWithWindows"`
+		}
+		if json.Unmarshal(b, &s) == nil {
+			o.Autostart = s.StartWithWindows
+		}
+	}
+	return o
+}
 
 func js(f string, args ...interface{}) {
 	parts := make([]string, len(args))
@@ -83,6 +124,7 @@ func main() {
 		}
 		return
 	}
+	parseArgs(os.Args[1:])
 	tmp, _ := os.MkdirTemp("", "pdm-setup")
 	defer os.RemoveAll(tmp)
 
@@ -90,7 +132,7 @@ func main() {
 		DataPath:  tmp,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title: "PDM Setup", Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
+			Title: map[bool]string{false: "PDM Setup", true: "Updating PDM"}[updateMode], Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
 		},
 	})
 	if w == nil {
@@ -112,7 +154,11 @@ func main() {
 	w.Bind("setupInfo", func() map[string]interface{} {
 		legacy := win.LegacyInstalled()
 		existing := win.InstalledDir() != "" || legacy
-		return map[string]interface{}{"version": core.AppVersion, "dir": defaultDir(), "existing": existing, "legacy": legacy}
+		info := map[string]interface{}{"version": core.AppVersion, "dir": defaultDir(), "existing": existing, "legacy": legacy}
+		if updateMode {
+			info["auto"] = currentOptions() // the page starts installing by itself
+		}
+		return info
 	})
 	w.Bind("pickDir", func(cur string) {
 		go func() {
@@ -141,7 +187,11 @@ func main() {
 	})
 	w.Bind("finishSetup", func(launch bool) {
 		if launch && finalDir != "" {
-			cmd := exec.Command(filepath.Join(finalDir, "PDM.exe"))
+			var args []string
+			if updateMode {
+				args = append(args, "--updated") // the app says "PDM was updated" once
+			}
+			cmd := exec.Command(filepath.Join(finalDir, "PDM.exe"), args...)
 			cmd.Dir = finalDir
 			_ = cmd.Start()
 		}
@@ -163,6 +213,15 @@ func install(o options) (string, error) {
 
 	// 1. stop a running copy
 	step("stop", "Closing the running app", "run")
+	if updateMode {
+		// the app closes itself after starting us: give it time to stop the downloads and
+		// save the list before anything is forced
+		js("setProgress", 2, "Waiting for PDM to close…")
+		for i := 0; i < 60 && core.FindRunningOf(core.AppID) != 0; i++ {
+			time.Sleep(500 * time.Millisecond)
+		}
+		time.Sleep(1500 * time.Millisecond) // the last steps after the server stops
+	}
 	if port := core.FindRunningOf(core.AppID, core.LegacyAppID); port != 0 {
 		// ask nicely first so the download list is saved; the key is needed since 1.0.4,
 		// a plain request is for older versions
