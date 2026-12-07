@@ -29,6 +29,7 @@ type Chromium struct {
 	acceleratorKeyPressed *ICoreWebView2AcceleratorKeyPressedEventHandler
 	navigationCompleted   *ICoreWebView2NavigationCompletedEventHandler
 	processFailed         *ICoreWebView2ProcessFailedEventHandler
+	fullScreenChanged     *ICoreWebView2ContainsFullScreenElementChangedEventHandler
 
 	environment *ICoreWebView2Environment
 
@@ -47,6 +48,9 @@ type Chromium struct {
 	// ProcessFailedCallback is called (on the UI thread) when a WebView2 process
 	// crashes or exits. kind is one of the ProcessFailed* constants.
 	ProcessFailedCallback func(kind int)
+	// FullScreenCallback is called (on the UI thread) when the page enters (true) or
+	// leaves (false) full screen, e.g. a video player's full-screen button.
+	FullScreenCallback func(on bool)
 }
 
 func NewChromium() *Chromium {
@@ -70,6 +74,7 @@ func NewChromium() *Chromium {
 	e.acceleratorKeyPressed = newICoreWebView2AcceleratorKeyPressedEventHandler(e)
 	e.navigationCompleted = newICoreWebView2NavigationCompletedEventHandler(e)
 	e.processFailed = newICoreWebView2ProcessFailedEventHandler(e)
+	e.fullScreenChanged = newICoreWebView2ContainsFullScreenElementChangedEventHandler(e)
 	e.permissions = make(map[CoreWebView2PermissionKind]CoreWebView2PermissionState)
 
 	return e
@@ -168,6 +173,21 @@ func (e *Chromium) ProcessFailed(_ *ICoreWebView2, args *ICoreWebView2ProcessFai
 }
 
 // Reload reloads the current page.
+// ContainsFullScreenElementChanged asks WebView2 whether the page is in full screen now
+// and tells FullScreenCallback.
+func (e *Chromium) ContainsFullScreenElementChanged(sender *ICoreWebView2, _ uintptr) uintptr {
+	if e.FullScreenCallback == nil || e.webview == nil {
+		return 0
+	}
+	var on int32
+	_, _, _ = e.webview.vtbl.GetContainsFullScreenElement.Call(
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(&on)),
+	)
+	e.FullScreenCallback(on != 0)
+	return 0
+}
+
 func (e *Chromium) Reload() {
 	if e.webview == nil {
 		return
@@ -268,6 +288,12 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 	_, _, _ = e.webview.vtbl.AddProcessFailed.Call(
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.processFailed)),
+		uintptr(unsafe.Pointer(&token)),
+	)
+
+	_, _, _ = e.webview.vtbl.AddContainsFullScreenElementChanged.Call(
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(e.fullScreenChanged)),
 		uintptr(unsafe.Pointer(&token)),
 	)
 

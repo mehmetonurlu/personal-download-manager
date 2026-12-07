@@ -112,6 +112,12 @@ func NewWithOptions(options WebViewOptions) WebView {
 		}
 	}
 
+	chromium.FullScreenCallback = func(on bool) {
+		if FullScreenHandler != nil {
+			FullScreenHandler(on)
+		}
+	}
+
 	w.browser = chromium
 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
 	if !w.CreateWithOptions(options.WindowOptions) {
@@ -232,6 +238,10 @@ func (w *webview) callbinding(d rpcMessage) (interface{}, error) {
 // ProcessFailedHandler, if set, is called on the UI thread when a WebView2
 // process crashes (see edge.ProcessFailed* for kinds).
 var ProcessFailedHandler func(kind int)
+
+// FullScreenHandler, if set, is called on the UI thread when the page enters (true) or
+// leaves (false) full screen. The host makes its window cover the monitor (or restores it).
+var FullScreenHandler func(on bool)
 
 // CloseHandler, if set, is called on WM_CLOSE. Returning true cancels the close.
 var CloseHandler func() bool

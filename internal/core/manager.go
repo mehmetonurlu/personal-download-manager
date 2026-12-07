@@ -79,6 +79,8 @@ type Manager struct {
 	playing      int             // videos being played right now (the player keeps the computer awake)
 	plays        map[string]int  // open player streams per download
 	stopWatch    map[string]bool // the player was closed: end "watching" once its streams are gone
+	metaMu       sync.Mutex
+	metaCalls    map[[20]byte]*metaCall // magnet lookups running now, shared by everyone who asks
 
 	Broker   *Broker
 	comps    *Components

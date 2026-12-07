@@ -100,12 +100,12 @@ func (m *Manager) AnalyzeTorrent(ctx context.Context, raw, cookieID string) (*An
 			old.Trackers = mergeStrings(old.Trackers, mi.Trackers)
 			mi = old // already known: no need to ask peers again
 		} else {
-			cctx, cancel := context.WithTimeout(ctx, 100*time.Second)
-			err = m.torrentClient().FetchInfo(cctx, mi)
-			cancel()
-			if err != nil {
-				return nil, err
+			got, ferr := m.fetchMagnetInfo(ctx, mi)
+			if ferr != nil {
+				return nil, ferr
 			}
+			got.Trackers = mergeStrings(got.Trackers, mi.Trackers)
+			mi = got
 		}
 	} else {
 		b, ferr := m.fetchTorrentFile(ctx, raw, cookieID)
@@ -121,6 +121,75 @@ func (m *Manager) AnalyzeTorrent(ctx context.Context, raw, cookieID string) (*An
 		return nil, err
 	}
 	return torrentAnalysis(mi, raw), nil
+}
+
+// metaCall is one running lookup of a magnet link's torrent information.
+type metaCall struct {
+	done    chan struct{}
+	mi      *torrent.MetaInfo
+	err     error
+	waiters int
+	cancel  context.CancelFunc
+}
+
+// magnetInfoTimeout is how long peers are asked for a magnet link's torrent information.
+var magnetInfoTimeout = 100 * time.Second
+
+// fetchMagnetInfo asks peers for the torrent information of a magnet link. Requests for
+// the same torrent share one lookup: a second lookup next to a running one makes the
+// peers see the same client twice, and most of them drop the second connection, so it
+// never got the information (the window kept waiting until the time-out while the first
+// lookup had long finished). The lookup stops once nobody waits for it any more.
+func (m *Manager) fetchMagnetInfo(ctx context.Context, mi *torrent.MetaInfo) (*torrent.MetaInfo, error) {
+	m.metaMu.Lock()
+	if m.metaCalls == nil {
+		m.metaCalls = map[[20]byte]*metaCall{}
+	}
+	c := m.metaCalls[mi.InfoHash]
+	if c == nil {
+		cctx, cancel := context.WithTimeout(context.Background(), magnetInfoTimeout)
+		c = &metaCall{done: make(chan struct{}), mi: mi, cancel: cancel}
+		m.metaCalls[mi.InfoHash] = c
+		go func() {
+			err := m.torrentClient().FetchInfo(cctx, c.mi)
+			if err == nil {
+				err = m.storeTorrent(c.mi) // the next request finds it at once
+			}
+			cancel()
+			m.metaMu.Lock()
+			c.err = err
+			if m.metaCalls[mi.InfoHash] == c {
+				delete(m.metaCalls, mi.InfoHash)
+			}
+			m.metaMu.Unlock()
+			close(c.done)
+		}()
+	}
+	c.waiters++
+	m.metaMu.Unlock()
+	select {
+	case <-c.done:
+		m.metaMu.Lock()
+		c.waiters--
+		m.metaMu.Unlock()
+		if c.err != nil {
+			return nil, c.err
+		}
+		cp := *c.mi // each caller gets its own copy (the info itself is only read)
+		cp.Trackers = append([]string(nil), c.mi.Trackers...)
+		return &cp, nil
+	case <-ctx.Done():
+		m.metaMu.Lock()
+		c.waiters--
+		if c.waiters == 0 {
+			c.cancel() // nobody wants it any more (the window was closed)
+			if m.metaCalls[mi.InfoHash] == c {
+				delete(m.metaCalls, mi.InfoHash) // someone asking again starts afresh
+			}
+		}
+		m.metaMu.Unlock()
+		return nil, ctx.Err()
+	}
 }
 
 // AnalyzeTorrentBytes handles a .torrent file the user picked or dropped.

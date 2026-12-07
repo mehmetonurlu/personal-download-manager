@@ -5,7 +5,7 @@ import "time"
 const (
 	AppName    = "Personal Download Manager"
 	AppID      = "pdm"
-	AppVersion = "1.2.1"
+	AppVersion = "1.2.2"
 	BasePort   = 41730
 	PortCount  = 10
 )

@@ -244,7 +244,10 @@ Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_
 ## Changes in third_party
 
 - `go-webview2/webview.go`: `CloseHandler` (hide to tray on close), `WindowOptions.Hidden` (start
-  hidden), an `ExtraWndProc` hook; status bar and zoom turned off.
+  hidden), an `ExtraWndProc` hook, `FullScreenHandler` (the page asked for full screen); status bar
+  and zoom turned off.
+- `go-webview2/pkg/edge`: the `ContainsFullScreenElementChanged` event
+  (`ICoreWebView2ContainsFullScreenElementChangedEventHandler.go`, `Chromium.FullScreenCallback`).
 - `rsrc/rsrc/rsrc.go`: a small addition to embed version information (`ExtraResources`).
 - `sys/`: only the Windows packages of golang.org/x/sys that are used.
 
@@ -254,6 +257,18 @@ Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_
 - DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported.
 
 ## Release notes
+
+### 1.2.2
+- **Torrents:** a magnet link could stay on "Getting torrent information…" until the time-out
+  although the information had long arrived (pressing Cancel and adding it again showed it at once).
+  The link was being read twice at the same time (pasted twice, Enter after pasting, the browser and
+  Windows both handing it over); peers drop a second connection from the same client, so the second
+  lookup, the one the window waited for, never got anything. Now every request for the same torrent
+  shares one lookup, the window never starts a second one for the same link, and Cancel (or another
+  link) stops the lookup. The waiting message shows the seconds passed.
+- **Player:** full screen now really fills the screen. WebView2 only made the video fill the window;
+  PDM now handles WebView2's full-screen event and makes the window cover the whole monitor.
+  Esc leaves full screen without closing the player; the button shows whether you are in full screen.
 
 ### 1.2.1
 - **License:** PDM moved from MIT to **GPL-3.0** with additional terms (see `NOTICE.md`): forks

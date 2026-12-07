@@ -411,6 +411,8 @@ func main() {
 	}
 
 	webview2.ProcessFailedHandler = p.onProcessFailed
+	// the player's full-screen button: the window covers the whole monitor
+	webview2.FullScreenHandler = func(on bool) { win.SetFullscreen(p.hwnd, on) }
 	webview2.ExtraWndProc = func(hwnd, msg, wp, lp uintptr) (uintptr, bool) {
 		const wmSize, sizeMinimized = 0x0005, 1
 		if hwnd == p.hwnd && msg == wmSize {

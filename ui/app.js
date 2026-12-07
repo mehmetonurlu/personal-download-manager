@@ -50,6 +50,7 @@ const P = {
   volume: '<path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
   mute: '<path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M17 10l4 4M21 10l-4 4"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   back10: '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4h4"/>',
   fwd10: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v4h-4"/>',
   antenna: '<path d="M4.9 16.1a10 10 0 0 1 0-14.1M19.1 2a10 10 0 0 1 0 14.1M7.8 13.2a6 6 0 0 1 0-8.4M16.2 4.8a6 6 0 0 1 0 8.4"/><circle cx="12" cy="9" r="1.5"/><path d="M12 10.5L9 21M12 10.5L15 21"/>',
@@ -126,8 +127,9 @@ function isYouTube(u) {
 }
 const segDefault = (u) => !!S.settings.useAria2 && !isYouTube(u);
 
-async function api(path, body) {
+async function api(path, body, signal) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  if (signal) opt.signal = signal;
   const r = await fetch(path, opt);
   let data = null;
   try { data = await r.json(); } catch (_) { /* empty */ }
@@ -837,7 +839,7 @@ function openAdd(prefill = {}) {
     return;
   }
   const st = { url: '', mediaUrl: '', referer: '', cookieId: '', userAgent: '', fromBrowser: '', a: null, mode: S.settings.defaultMode || 'video', quality: 'best', playlist: false, dir: S.settings.downloadDir, fileName: '', loading: false, err: '', triedMedia: false, req: 0, segmented: true, subs: false, sched: false,
-    sel: new Set(), watch: '', playFile: -1 };
+    sel: new Set(), watch: '', playFile: -1, ctrl: null, since: 0 };
   const ov = modal(`<div class="modal-head"><h3>New download</h3><button class="btn icon" data-x>${ic('x')}</button></div>
     <div class="modal-body">
       <div class="field">${ic('link')}<input id="aUrl" placeholder="Paste a video, file, FTP or magnet link" spellcheck="false">
@@ -847,6 +849,19 @@ function openAdd(prefill = {}) {
     </div>
     <div class="modal-foot"><button class="btn outline hidden" id="aBrowser" title="Let the browser download this file">${ic('globe')}Leave to browser</button><span class="spacer"></span><button class="btn outline" data-x>Cancel</button><button class="btn outline" id="aLater" disabled>Download later</button><button class="btn primary" id="aGo" disabled>${ic('download')}Download now</button></div>`);
   addOv = ov;
+  // one analysis at a time: a new one (or closing the window) stops the one still running,
+  // so the program stops asking peers for it
+  const newRequest = () => {
+    if (st.ctrl) st.ctrl.abort();
+    st.ctrl = new AbortController();
+    st.since = Date.now();
+    return ++st.req;
+  };
+  ov.onclose = () => { st.req++; if (st.ctrl) st.ctrl.abort(); clearInterval(elapsedTick); };
+  const elapsedTick = setInterval(() => {
+    const el = $('#aElapsed', ov);
+    if (el && st.loading) el.textContent = Math.round((Date.now() - st.since) / 1000) + ' s';
+  }, 1000);
   $('#aBrowser', ov).onclick = async () => {
     try { await api('/api/leave-to-browser', { url: st.url }); ov.close(); toast('Opened in the browser', 'info', 2200); } catch (e) { toast(e.message, 'error'); }
   };
@@ -873,11 +888,11 @@ function openAdd(prefill = {}) {
   // a .torrent picked or dropped: send it to the program, which reads its file list
   async function loadTorrentFile(f) {
     if (f.size > 20 * 1024 * 1024) { st.err = 'This file is too large to be a .torrent.'; draw(); return; }
-    const my = ++st.req;
+    const my = newRequest();
     st.loading = true; st.err = ''; st.a = null; inp.value = f.name; draw();
     try {
       const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
-      const a = await api('/api/torrent/upload', { name: f.name, data });
+      const a = await api('/api/torrent/upload', { name: f.name, data }, st.ctrl.signal);
       if (my !== st.req) return;
       inp.value = a.url || f.name;
       setTorrent(a);
@@ -905,11 +920,13 @@ function openAdd(prefill = {}) {
   async function analyze(useMedia) {
     const url = useMedia ? st.mediaUrl : inp.value.trim();
     if (!isUrl(url)) { st.err = 'Enter a valid link (it must start with http://, https:// or ftp://).'; st.a = null; draw(); return; }
-    st.url = url; st.loading = true; st.err = ''; st.a = null;
-    const my = ++st.req;
+    // the same link is being read already (pasted twice, Enter after pasting…): keep waiting for that
+    if (st.loading && st.url === url && st.loadingPl === st.playlist) return;
+    st.url = url; st.loading = true; st.err = ''; st.a = null; st.loadingPl = st.playlist;
+    const my = newRequest();
     draw();
     try {
-      const a = await api('/api/analyze', { url, playlist: st.playlist, cookieId: st.cookieId });
+      const a = await api('/api/analyze', { url, playlist: st.playlist, cookieId: st.cookieId }, st.ctrl.signal);
       if (my !== st.req) return;
       if (a.kind === 'torrent') { setTorrent(a); return; }
       st.a = a;
@@ -955,7 +972,7 @@ function openAdd(prefill = {}) {
     $('#aLater', ov).classList.toggle('hidden', !!(st.a && st.a.kind === 'torrent' && st.watch));
     if (st.loading) {
       const tor = isTorrentUrl(inp.value) || /\.torrent$/i.test(inp.value);
-      body.innerHTML = `<div class="info-card"><div class="thumbwrap skel"></div><div><div class="skel" style="height:18px;width:85%"></div><div class="skel" style="height:14px;width:45%;margin-top:10px"></div><div class="loading" style="padding:16px 0 0"><div class="spin"></div>${tor ? 'Getting torrent information… With magnet links this can take a minute or two while peers are found.' : 'Analysing the link…'}</div></div></div>`;
+      body.innerHTML = `<div class="info-card"><div class="thumbwrap skel"></div><div><div class="skel" style="height:18px;width:85%"></div><div class="skel" style="height:14px;width:45%;margin-top:10px"></div><div class="loading" style="padding:16px 0 0"><div class="spin"></div>${tor ? 'Getting torrent information… With magnet links this can take a minute or two while peers are found.' : 'Analysing the link…'} <span class="num cell-muted" id="aElapsed"></span></div></div></div>`;
       return;
     }
     if (st.err) {
@@ -1114,13 +1131,13 @@ function openAdd(prefill = {}) {
   const BROWSER_NAMES = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave', opera: 'Opera', operagx: 'Opera GX', vivaldi: 'Vivaldi', yandex: 'Yandex' };
   ov.ctl = {
     setUrl(url, pf = {}) {
-      if (pf.analysis) { st.req++; st.loading = false; inp.value = pf.analysis.url || ''; setTorrent(pf.analysis); draw(); return; }
+      if (pf.analysis) { newRequest(); st.loading = false; inp.value = pf.analysis.url || ''; setTorrent(pf.analysis); draw(); return; }
       inp.value = url; st.mediaUrl = pf.mediaUrl || ''; st.referer = pf.referer || ''; st.cookieId = pf.cookieId || ''; st.triedMedia = false; st.playlist = false;
       st.userAgent = pf.userAgent || '';
       st.fromBrowser = pf.file ? (BROWSER_NAMES[pf.browser] || 'Browser') : '';
       if (pf.file) {
         // a download captured from the browser: no need to analyse, show it for confirmation
-        st.req++;
+        newRequest();
         st.url = url; st.loading = false; st.err = '';
         st.a = { kind: 'file', url, title: pf.file.fileName, fileName: pf.file.fileName, size: pf.file.size || 0, site: pf.file.site || '' };
         st.fileName = st.origName = pf.file.fileName;
@@ -1339,6 +1356,12 @@ function openPlayer(d, fileIndex) {
     else ov.requestFullscreen().catch(() => {});
   }
   $('#plFs', ov).onclick = fullscreen;
+  const fsIcon = () => {
+    const on = !!document.fullscreenElement;
+    $('#plFs', ov).innerHTML = ic(on ? 'shrink' : 'expand');
+    $('#plFs', ov).title = on ? 'Exit full screen (F / Esc)' : 'Full screen (F)';
+  };
+  document.addEventListener('fullscreenchange', fsIcon);
   $('#plExt', ov).onclick = openExternal;
   $('#plAudio', ov).onchange = (e) => {
     P.audio = +e.target.value;
@@ -1373,6 +1396,7 @@ function openPlayer(d, fileIndex) {
     else if (k === 'ArrowUp') { e.preventDefault(); v.volume = Math.min(1, v.volume + 0.05); $('#plVol', ov).value = v.volume; paint(); }
     else if (k === 'ArrowDown') { e.preventDefault(); v.volume = Math.max(0, v.volume - 0.05); $('#plVol', ov).value = v.volume; paint(); }
     else if (k === 'f' || k === 'F') { e.preventDefault(); fullscreen(); }
+    else if (k === 'Escape' && document.fullscreenElement) { e.preventDefault(); e.stopPropagation(); document.exitFullscreen().catch(() => {}); }
     else if (k === 'm' || k === 'M') { v.muted = !v.muted; paint(); }
     else return;
     wake();
@@ -1399,6 +1423,7 @@ function openPlayer(d, fileIndex) {
     P.closed = true;
     clearInterval(tick); clearTimeout(idle);
     document.removeEventListener('keydown', keys, true);
+    document.removeEventListener('fullscreenchange', fsIcon);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     v.pause(); v.removeAttribute('src'); v.load();
     // the engine ends "watching" once the stream is closed: "Just watch" is deleted, other
