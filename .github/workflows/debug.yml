@@ -1,0 +1,93 @@
+# Installs the extension into a real Chrome and Edge on Windows, the way PDM does it: by itself
+# (auto), and by dragging the folder onto the browser with the real mouse (drag). It depends on
+# how those browsers look, so it only runs when that code changes, or by hand.
+name: Debug
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['internal/win/**', '.github/workflows/debug.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, edge]
+        open: [true]
+        way: [drag]
+        n: [1, 2, 3, 4]
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24.7', cache: false }
+      - shell: powershell
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "resolution: $_" }
+          Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
+          function Dump($when) {
+            $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing -TimeoutSec 5).Content
+            Write-Host "DUMP $when"; ($g -split "`n`n" | Where-Object { $_ -match 'goroutine 1 |DragExt|PlaceBeside|Prepare|Raise|browseTo' }) -join "`n`n" | Write-Host; Write-Host 'ENDDUMP'
+          }
+          go build -o dev/PDM.exe ./cmd/app
+          # no welcome pages: they only come up in a browser that was never used
+          foreach ($v in @('Google\Chrome', 'BrowserSignin'), @('Microsoft\Edge', 'BrowserSignin'), @('Microsoft\Edge', 'HideFirstRunExperience')) {
+            New-Item -Force "HKLM:\Software\Policies\$($v[0])" -ErrorAction SilentlyContinue | Out-Null
+            $val = if ($v[1] -eq 'BrowserSignin') { 0 } else { 1 }
+            reg add "HKLM\Software\Policies\$($v[0])" /v $v[1] /t REG_DWORD /d $val /f | Out-Null
+          }
+          $b = '${{ matrix.browser }}'; $exe = @{ chrome = 'chrome.exe'; edge = 'msedge.exe' }[$b]
+          if ('${{ matrix.open }}' -eq 'true') { Start-Process $exe -ArgumentList '--no-first-run', '--no-default-browser-check', 'https://example.com'; Start-Sleep 8 }
+          Start-Process dev\PDM.exe
+          for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://127.0.0.1:41730/api/ping | Out-Null; break } catch { Start-Sleep 1 } }
+          Start-Sleep 4
+          Start-Process curl.exe -ArgumentList '-sN', 'http://127.0.0.1:41730/api/events' -RedirectStandardOutput events.txt -NoNewWindow
+          Start-Sleep 1
+          $h = @{ 'X-PDM-Key' = (Get-Content "$env:LOCALAPPDATA\PDM\ext-key") }
+          $way = '${{ matrix.way }}'
+          $path = @{ auto = '/api/install-extension'; drag = '/api/ext/prepare' }[$way]
+          Invoke-RestMethod "http://127.0.0.1:41730$path" -Method Post -Headers $h -ContentType 'application/json' -Body (@{ browser = $b; auto = $true } | ConvertTo-Json) | Out-Host
+          for ($i = 1; $i -le 110; $i++) {
+            Start-Sleep 1
+            $e = Get-Content events.txt -Raw -Encoding UTF8
+            if ($e -match '"state":"(done|failed|prepared|prepare-failed)"') { $state = $Matches[1]; break }
+          }
+          ($e -split "`n") | Where-Object { $_ -match 'extInstall' } | ForEach-Object { Write-Host "EV $_" }
+          Write-Host "$state after $i s"
+          Dump 'prepared'
+          # "done" means that the extension has connected to PDM
+          if ($way -eq 'auto') { if ($state -eq 'done') { exit 0 } else { exit 1 } }
+          if ($state -ne 'prepared') { exit 1 }
+
+          # hold the button down over PDM, start the drag, let go over the browser
+          Add-Type -Name M -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);'
+          function Rect($name) { $r = New-Object W.M+R; $w = Get-Process $name | Where-Object { $_.MainWindowTitle -match 'Personal|Extensions' } | Select-Object -First 1; [W.M]::GetWindowRect($w.MainWindowHandle, [ref]$r) | Out-Null; Write-Host "RECT $name $($w.MainWindowTitle) $($r.L) $($r.T) $($r.Rt) $($r.B)"; return $r }
+          function Move-To($x, $y) { [W.M]::SetCursorPos($x, $y) | Out-Null; [W.M]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero) }
+          Start-Sleep 2
+          $p = Rect 'PDM'; $w = Rect ($exe -replace '.exe', '')
+          $x = [int](($p.L + $p.Rt) / 2); $y = [int]($p.B - 150)
+          $tx = if ($w.L -gt $p.L) { $w.Rt - 120 } else { $w.L + 120 }; $ty = [int](($w.T + $w.B) / 2)
+          Move-To $x $y; Start-Sleep -Milliseconds 300
+          [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+          Set-Content body.json (@{ browser = $b } | ConvertTo-Json -Compress) -Encoding Ascii
+          Start-Process curl.exe -ArgumentList '-s', '-X', 'POST', '-H', "X-PDM-Key:$($h['X-PDM-Key'])", '-H', 'Content-Type:application/json', '-d', '@body.json', 'http://127.0.0.1:41730/api/ext/drag' -RedirectStandardOutput drag.txt -NoNewWindow
+          Start-Sleep -Milliseconds 700
+          foreach ($k in 1..25) { Move-To ([int]($x + ($tx - $x) * $k / 25)) ([int]($y + ($ty - $y) * $k / 25)); Start-Sleep -Milliseconds 60 }
+          Start-Sleep 1
+          [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep 2
+          Write-Host "DROP $(Get-Content drag.txt -Raw)"
+          Dump 'dropped'
+          for ($i = 1; $i -le 20; $i++) {
+            $l = (Invoke-WebRequest http://127.0.0.1:41730/api/browsers -Headers $h -UseBasicParsing).Content | ConvertFrom-Json
+            $seen = ($l | Where-Object { $_.id -eq $b }).lastSeen
+            if ($seen) { break }; Start-Sleep 1
+          }
+          Write-Host "extension connected: $([bool]$seen)"
+          if (-not $seen) { exit 1 }
