@@ -41,7 +41,7 @@ jobs:
           fi
 
       - name: Test
-        run: GOFLAGS=-mod=mod GOPROXY=off go test ./internal/...
+        run: GOFLAGS=-mod=mod GOPROXY=off go test ./internal/... ./cmd/mkext/...
 
       - name: Build the installer
         run: ./build.sh
@@ -52,6 +52,13 @@ jobs:
         with:
           name: PDM-Setup-unsigned
           path: dist/PDM-Setup.exe
+          if-no-files-found: error
+
+      - name: Upload the extension packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDM-extension
+          path: dist/pdm-extension-*.zip
           if-no-files-found: error
 
       - name: Sign with SignPath (waits for manual approval)

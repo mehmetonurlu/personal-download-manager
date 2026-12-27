@@ -10,7 +10,7 @@ for existing installations.
 
 ## Quick start
 
-1. **Install Go:** <https://go.dev/dl/> → the Windows `.msi` (1.23 or newer). Open a new terminal afterwards.
+1. **Install Go:** <https://go.dev/dl/> → the Windows `.msi` (1.24 or newer). Open a new terminal afterwards.
 2. Double-click **`build.bat`** in this folder.
    - The first time, yt-dlp and aria2 are downloaded into `build-cache\` (needs internet).
    - Output: **`dist\PDM-Setup.exe`**
@@ -47,6 +47,7 @@ actions such as picking a folder or opening a file are only printed to the termi
 | `cmd/devserver/` | Runs the interface without a window, in a browser |
 | `cmd/mkres/` | Embeds the icon, version information and manifest into the exe files |
 | `cmd/mkpayload/` | Builds the zip that goes inside the installer |
+| `cmd/mkext/` | Packs the extension for the browsers' add-on sites (Chrome and Firefox zips) |
 | `assets/` | Logo (`logo.svg`) and icon (`app.ico`) |
 | `third_party/` | Dependencies (some with small changes, see below) |
 
@@ -58,6 +59,9 @@ actions such as picking a folder or opening a file are only printed to the termi
 - `runner.go` — yt-dlp / aria2 command lines and reading progress from their output
 - `analyze.go` — link analysis (qualities, size estimates, file links, `ftp://` links)
 - `components.go` — downloading and updating yt-dlp/aria2/FFmpeg/Deno
+- `server_extra.go` — several links at once, checksums, installing the extension by dragging, pairing
+- `proxy.go` — which proxy PDM, yt-dlp and aria2 use (Windows settings, none, or the user's own)
+- `i18n.go` — Turkish texts outside the web interface (tray, notifications, installer)
 - `appupdate.go` — updates of PDM itself from GitHub Releases (see "Publishing a release")
 - `server.go` — the local HTTP API used by the interface and the extension (`/api/...`)
 - `scheduler.go` — scheduler (time window, days) and "When done" (sleep / shut down, 60 s countdown)
@@ -93,6 +97,18 @@ scratch in Go (none of its GPL code is used).
 - **Strict checks:** status, `Content-Range` start and total size are checked on every response;
   `400/401/403/404/405/410/451` stop at once (no retries, no fallback). Other errors retry with
   back-off (8 times per connection); a connection that receives nothing for 30 s reconnects.
+- **Lost connection:** when every connection has given up (about a minute), the download goes back
+  into the queue with `RetryAt` and starts again by itself; the progress stays. Tries: every minute for
+  a day without a connection, 10 when the server answers with errors, 5 when it cannot resume
+  (`retryNativeLocked` in `native.go`).
+- **A web page instead of the file** (sign-in page, "link expired") is an error (`ErrWebPage`), not a
+  finished download, and does not touch the progress. The first bytes are looked at too, because some
+  servers call every file `text/html`.
+- **Machines that disagree:** big sites may give one file different ETags. If size and `Last-Modified`
+  are the same, only the date is compared from then on; if the file still "changes", the third start
+  uses one connection, and after five PDM gives up.
+- **Expired links:** links are kept as they were before redirects (`OrigURL` for browser downloads), so
+  a refused final address is replaced by a fresh one.
 - **Resume:** progress is saved every second to `name.pdmstate` (JSON: total size, ETag /
   Last-Modified, unfinished pieces). Resumed requests send `If-Range`, so a file that changed on the
   server is detected (`ErrChanged`) and downloaded again from the beginning.
@@ -100,8 +116,8 @@ scratch in Go (none of its GPL code is used).
   download a new URL. The progress is kept when the new URL serves a file of the same size.
 - **Speed limit:** a shared token bucket; changes apply immediately (no restart).
 - HTTP/2 is turned off on purpose: with it, every "connection" would share one TCP connection.
-- If the engine fails for any reason other than the server refusing the file, the download is
-  retried once with aria2 (then yt-dlp). `ftp://` links always use aria2.
+- If the engine cannot even start a file, for any reason other than the server refusing it, the
+  download is retried once with aria2 (then yt-dlp). `ftp://` links always use aria2.
 - Tests: `go test ./internal/httpdl/` (multi-connection, boost, pause/resume, changed file, no
   range support, unknown length, 404, flaky server, speed limit, empty file).
 
@@ -138,6 +154,15 @@ Browser extension ──POST /api/ext/add──┐
   The key is created once in `ext-key` in the data folder, given to the extension in `browser.json`
   and sent with every request in the `X-PDM-Key` header. Other extensions and sites don't know it.
   A keyless (old) extension makes the app show a "reload the extension" warning.
+  The interface cannot be shown in a frame (`X-Frame-Options`), and requests a web page causes
+  (`Sec-Fetch-Site: cross-site`) get nothing but `/api/ping`.
+- **Pairing:** an extension installed from a browser's add-on site has no key. It asks with
+  `POST /api/ext/pair` and a 4-digit code; PDM shows the same code and hands out the key only when the
+  user allows it in PDM's own window.
+- **Files from the internet:** finished files and torrents get Windows' `Zone.Identifier` mark, as in a
+  browser, so SmartScreen and Office can warn.
+- **Tools** (yt-dlp, aria2, FFmpeg, Deno) are only installed when their SHA-256 matches the list their
+  authors publish (`compSpec.sums`; aria2's is fixed in the code).
 - When the app is closed, the extension starts it with a `pdm://add?url=...` link (the installer
   registers the protocol). `pdm://` links (any web page can open one) always show the New download
   window; downloads from our own extension (with the key) can be added immediately ("Quick add").
@@ -147,6 +172,8 @@ Browser extension ──POST /api/ext/add──┐
   carries on as if nothing happened. If yes, the browser's download is cancelled before it starts,
   no save dialog appears, and the app shows its confirmation window (`/api/ext/download` →
   `external` event). Nothing is paused and no file is downloaded twice.
+  Answers to forms (POST) stay in the browser, because PDM can only repeat a download with GET.
+  Firefox has no such question: there the download is cancelled as soon as PDM wants it (`onCreated`).
 - **Multi-connection switch:** each download has its own setting (`Download.Single`). Off by default
   for YouTube (it slows multiple connections down), otherwise it follows Preferences → Speed
   (`SegmentedDefault`).
@@ -195,7 +222,14 @@ Up to 1.0.8 the app was **Hızlı İndir** (`HizliIndir.exe`, data in `%LOCALAPP
 - **New browser:** `internal/win/browsers.go` → `browserDefs`; colour/letter in `ui/app.js` →
   `BROWSER_STYLE`.
 - **Automatic extension install:** `internal/win/extauto.ps1` (which buttons to press in the browser;
-  name patterns for other browser languages or layouts are in `FindLoad` / `FindDev`).
+  the names of the buttons in other languages are in `$devRx` and `$loadRx`). Chromium browsers ignore
+  `chrome://` addresses on the command line, so `extauto.go` types the address into the address bar.
+- **Dragging the extension into the browser:** `internal/win/dragext.go`. The page's `dragstart` calls
+  `POST /api/ext/drag`, and the app starts a native drag of the extension's folder on the window's
+  thread. The extensions page accepts folders only while Developer mode is on;
+  `PrepareExtensionPage` switches it on.
+- **Texts and translations:** English is the source everywhere. Turkish: `ui/i18n.js` (interface),
+  `internal/core/i18n.go` (tray, notifications, installer), `extension/_locales/` (extension).
 - **The button on videos:** `extension/content.js` (style, size, default position: `spot()`). After
   changing it, press PDM's **reload** (↻) icon on the browser's extensions page.
 
@@ -256,7 +290,29 @@ Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_
 - The exe files are not code-signed, so Windows SmartScreen warns on first run ("More info → Run anyway").
 - DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported.
 
+- The Windows glue has tests that also run in Wine; the commands are at the top of
+  `internal/win/glue_windows_test.go`.
+
 ## Release notes
+
+### 1.3.0
+- **Lost connections:** a download no longer loses its progress when the connection is gone for a
+  minute. It waits and goes on by itself; *Try now* does not wait.
+- Fixed: a sign-in or "link expired" page could be saved as the finished file and replace the progress.
+- Fixed: endless restarts with servers that give one file different ETags.
+- Fixed: links that redirect to a signed address could not be resumed after it had expired.
+- **Browser extension:** the automatic installation finds the extensions page again (browsers ignore
+  its address on the command line). If it still does not work, PDM shows a tile to **drag onto the
+  browser**, with the extensions page next to it and Developer mode already on.
+- **Several links at once**, **Check file** (SHA-256, SHA-1, MD5) and **proxy** settings (Windows, none,
+  own HTTP or SOCKS5 proxy).
+- **Turkish** interface, installer, notifications and extension (Preferences → General → Language).
+- **Firefox** version of the extension, ready for Mozilla's add-on site (`cmd/mkext`), and pairing for
+  extensions installed from an add-on site.
+- **Security:** web pages cannot show PDM in a frame; downloaded files are marked as coming from the
+  internet; yt-dlp, aria2, FFmpeg and Deno are checked against their published SHA-256.
+- yt-dlp is kept up to date while PDM runs, not only when it starts.
+- Keyboard and screen reader support in the interface.
 
 ### 1.2.2
 - **Torrents:** a magnet link could stay on "Getting torrent information…" until the time-out

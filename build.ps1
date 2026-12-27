@@ -29,7 +29,9 @@ $cache = Join-Path $PSScriptRoot 'build-cache'
 New-Item -ItemType Directory -Force $cache | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
-function Get-Tool($url, $name, $maxDays = 0) {
+# $sha: the expected SHA-256, or a script block that finds it. These programs go into the
+# installer, so a wrong checksum stops the build.
+function Get-Tool($url, $name, $sha, $maxDays = 0) {
     $p = Join-Path $cache $name
     # yt-dlp changes often: an old copy is fetched again so every new installer brings a fresh one
     if ($maxDays -gt 0 -and (Test-Path $p) -and (Get-Item $p).LastWriteTime -lt (Get-Date).AddDays(-$maxDays)) {
@@ -37,12 +39,22 @@ function Get-Tool($url, $name, $maxDays = 0) {
     }
     if (-not (Test-Path $p)) {
         Write-Host "   downloading: $name"
-        Invoke-WebRequest $url -OutFile $p -UseBasicParsing
+        if ($sha -is [scriptblock]) { $sha = & $sha }
+        Invoke-WebRequest $url -OutFile "$p.part" -UseBasicParsing
+        if ((Get-FileHash "$p.part" -Algorithm SHA256).Hash -ne $sha) {
+            Remove-Item "$p.part" -Force
+            throw "The checksum of $url does not match"
+        }
+        Move-Item "$p.part" $p -Force
     }
     return $p
 }
-$ytdlp = Get-Tool 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' 'yt-dlp.exe' 3
-$ariaZip = Get-Tool 'https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip' 'aria2.zip'
+$ytdlpSum = {
+    $list = (New-Object Net.WebClient).DownloadString('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS')
+    [regex]::Match($list, '(?m)^([0-9a-f]{64})\s+yt-dlp\.exe\s*$').Groups[1].Value
+}
+$ytdlp = Get-Tool 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' 'yt-dlp.exe' $ytdlpSum 3
+$ariaZip = Get-Tool 'https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip' 'aria2.zip' '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
 $aria = Join-Path $cache 'aria2c.exe'
 if (-not (Test-Path $aria)) {
     $x = Join-Path $cache 'aria2-tmp'
@@ -80,5 +92,8 @@ Write-Host '== Installer'
 Go-Run run ./cmd/mkpayload dist/payload cmd/setup/payload.zip
 Go-Run build -trimpath -ldflags '-H windowsgui -s -w' -o dist/PDM-Setup.exe ./cmd/setup
 Remove-Item dist\payload -Recurse -Force
+
+Write-Host '== Extension packages (for the add-on sites of the browsers)'
+Go-Run run ./cmd/mkext -o dist
 Write-Host ''
 Write-Host 'Ready: dist\PDM-Setup.exe' -ForegroundColor Green
