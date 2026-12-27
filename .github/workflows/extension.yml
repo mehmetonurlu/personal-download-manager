@@ -44,7 +44,12 @@ jobs:
           if ('${{ matrix.open }}' -eq 'true') { Start-Process $exe -ArgumentList '--no-first-run', '--no-default-browser-check', 'https://example.com'; Start-Sleep 8 }
           Start-Process dev\PDM.exe
           for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://127.0.0.1:41730/api/ping | Out-Null; break } catch { Start-Sleep 1 } }
-          Start-Sleep 4
+          # the server answers before the window is there: wait until the interface is connected
+          for ($i = 0; $i -lt 60; $i++) {
+            if (Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }) { break }
+            Start-Sleep 1
+          }
+          Start-Sleep 2
           Start-Process curl.exe -ArgumentList '-sN', 'http://127.0.0.1:41730/api/events' -RedirectStandardOutput events.txt -NoNewWindow
           Start-Sleep 1
           $h = @{ 'X-PDM-Key' = (Get-Content "$env:LOCALAPPDATA\PDM\ext-key") }
