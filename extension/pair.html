@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PDM</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body class="pair">
+<header>
+  <img src="icons/48.png" alt="">
+  <h1 data-t="pairButton"></h1>
+</header>
+<main>
+  <div role="status">
+    <div id="ask" hidden>
+      <p data-t="pairLead"></p>
+      <div class="code" id="code"></div>
+      <p><b data-t="pairKeep"></b></p>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+  <button class="big" id="go" data-t="pairButton" hidden></button>
+  <button class="big" id="close" data-t="close" hidden></button>
+</main>
+<script src="i18n.js"></script>
+<script src="pair.js"></script>
+</body>
+</html>
