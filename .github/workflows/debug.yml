@@ -5,7 +5,8 @@ jobs:
   d:
     runs-on: windows-latest
     timeout-minutes: 15
-    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, GH_TOKEN: '${{ github.token }}' }
+    strategy: { fail-fast: false, matrix: { before: ['none', 'all', 'Proxy', 'Typing', 'Drag'] } }
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, GH_TOKEN: '${{ github.token }}', PDM_TEST_DESKTOP: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -15,6 +16,12 @@ jobs:
           Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
           ./build.ps1 | Out-Null
           $dir = "$env:LOCALAPPDATA\Programs\PDM"
+          $what = '${{ matrix.before }}'
+          if ($what -eq 'all') { $env:GOOS=''; go test -v ./internal/win | Select-String '^(---|ok|FAIL)' | Out-Host }
+          elseif ($what -ne 'none') { $env:GOOS=''; go test -v -run $what ./internal/win | Select-String '^(---|ok|FAIL)' | Out-Host }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' | Select-Object Proxy*, Auto* | Format-List | Out-Host
+          Add-Type -Name K -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'
+          foreach ($k in 1, 2, 16, 17, 18) { Write-Host "key $k $([W.K]::GetAsyncKeyState($k))" }
           function Up($what, $secs) {
             for ($i = 1; $i -le $secs; $i++) {
               Start-Sleep 1
@@ -38,8 +45,3 @@ jobs:
           Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
           Start-Process "$dir\PDM.exe"
           Up '1.3.0 started again' 25 | Out-Null
-          Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
-          Get-ChildItem Env: | Where-Object Name -match 'WEBVIEW|PROXY' | Out-Host
-          Rename-Item "$env:LOCALAPPDATA\PDM\webview" webview-old
-          Start-Process "$dir\PDM.exe"
-          Up '1.3.0 with a new webview folder' 25 | Out-Null
