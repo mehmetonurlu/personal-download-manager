@@ -213,6 +213,15 @@ func PlaceBeside(hwnd, other uintptr, w, h int) {
 	Raise(hwnd)
 }
 
+// fillScreen gives a window the whole work area of its monitor.
+func fillScreen(hwnd uintptr) {
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	mon, _, _ := pMonitorFromWindow.Call(hwnd, monitorNearest)
+	if r, _, _ := pGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+		place(hwnd, mi.Work)
+	}
+}
+
 func isZoomed(hwnd uintptr) bool {
 	r, _, _ := pIsZoomed.Call(hwnd)
 	return r != 0

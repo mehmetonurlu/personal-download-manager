@@ -82,6 +82,15 @@ func openExtPage(id string, step func(string), placed func(hwnd uintptr)) (*extP
 	return pg, nil
 }
 
+// wideFor: in a narrow window Edge hides the switch for Developer mode in a menu, so there the
+// window gets the whole width first.
+func wideFor(id string) func(hwnd uintptr) {
+	if id == "edge" {
+		return fillScreen
+	}
+	return nil
+}
+
 // OpenExtensionsPage opens the browser on its extensions page for the guide with the manual
 // steps. It returns the page's address; the window opens in the background.
 func OpenExtensionsPage(id string) (string, error) {
@@ -89,7 +98,7 @@ func OpenExtensionsPage(id string) (string, error) {
 	if err != nil {
 		return def.page, err
 	}
-	go openExtPage(id, func(string) {}, nil)
+	go openExtPage(id, func(string) {}, wideFor(id))
 	return def.page, nil
 }
 
@@ -100,7 +109,7 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 	if st, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil || st.IsDir() {
 		return errors.New(Tr("the extension files are not ready"))
 	}
-	pg, err := openExtPage(id, step, nil)
+	pg, err := openExtPage(id, step, wideFor(id))
 	if err != nil {
 		return err
 	}
@@ -111,9 +120,17 @@ func AutoInstallExtension(id, dir string, step func(string)) error {
 // keeps at least w × h) and switches on Developer mode there, so that the extension's folder
 // can be dropped on it.
 func PrepareExtensionPage(hwnd uintptr, w, h int, id string, step func(string)) error {
-	pg, err := openExtPage(id, step, func(other uintptr) { PlaceBeside(hwnd, other, w, h) })
+	beside := func(other uintptr) { PlaceBeside(hwnd, other, w, h) }
+	placed := beside
+	if wide := wideFor(id); wide != nil {
+		placed = wide // it only shares the screen with PDM once Developer mode is on
+	}
+	pg, err := openExtPage(id, step, placed)
 	if err != nil {
 		return err
+	}
+	if id == "edge" {
+		defer beside(pg.hwnd)
 	}
 	defer Raise(hwnd) // the browser came to the front for typing: show PDM over it again
 	return pg.automate("devmode", "", step)

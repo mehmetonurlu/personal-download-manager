@@ -5,7 +5,7 @@ jobs:
   ext:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { include: [ { browser: chrome, open: true, way: auto }, { browser: chrome, open: false, way: auto }, { browser: edge, open: true, way: auto }, { browser: edge, open: false, way: auto } ] } }
+    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true, false], way: [auto, prepare] } }
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +15,12 @@ jobs:
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "resolution: $_" }
           go build -o dev/PDM.exe ./cmd/app
+          # no welcome pages: they only come up in a browser that was never used
+          foreach ($v in @('Google\Chrome', 'BrowserSignin'), @('Microsoft\Edge', 'BrowserSignin'), @('Microsoft\Edge', 'HideFirstRunExperience')) {
+            New-Item -Force "HKLM:\Software\Policies\$($v[0])" -ErrorAction SilentlyContinue | Out-Null
+            $val = if ($v[1] -eq 'BrowserSignin') { 0 } else { 1 }
+            reg add "HKLM\Software\Policies\$($v[0])" /v $v[1] /t REG_DWORD /d $val /f | Out-Null
+          }
           $b = '${{ matrix.browser }}'; $exe = @{ chrome = 'chrome.exe'; edge = 'msedge.exe' }[$b]
           if ('${{ matrix.open }}' -eq 'true') { Start-Process $exe -ArgumentList '--no-first-run', '--no-default-browser-check', 'https://example.com'; Start-Sleep 8 }
           Start-Process dev\PDM.exe
