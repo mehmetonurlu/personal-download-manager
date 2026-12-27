@@ -1,11 +1,30 @@
-name: Debug
-on: { push: { paths: ['.github/workflows/debug.yml', 'internal/win/**'] } }
-permissions: { contents: read }
+# Installs the extension into a real Chrome and Edge on Windows, the way PDM does it: by itself
+# (auto), and by dragging the folder onto the browser with the real mouse (drag). It depends on
+# how those browsers look, so it only runs when that code changes, or by hand.
+name: Extension install
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['internal/win/**', '.github/workflows/extension.yml']
+
+permissions:
+  contents: read
+
 jobs:
-  ext:
+  install:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true], way: [prepare] } }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chrome, open: true, way: auto }
+          - { browser: chrome, open: false, way: auto }
+          - { browser: chrome, open: true, way: drag }
+          - { browser: edge, open: true, way: auto }
+          - { browser: edge, open: false, way: auto }
+          - { browser: edge, open: true, way: drag }
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +48,8 @@ jobs:
           Start-Process curl.exe -ArgumentList '-sN', 'http://127.0.0.1:41730/api/events' -RedirectStandardOutput events.txt -NoNewWindow
           Start-Sleep 1
           $h = @{ 'X-PDM-Key' = (Get-Content "$env:LOCALAPPDATA\PDM\ext-key") }
-          $path = @{ auto = '/api/install-extension'; prepare = '/api/ext/prepare' }['${{ matrix.way }}']
+          $way = '${{ matrix.way }}'
+          $path = @{ auto = '/api/install-extension'; drag = '/api/ext/prepare' }[$way]
           Invoke-RestMethod "http://127.0.0.1:41730$path" -Method Post -Headers $h -ContentType 'application/json' -Body (@{ browser = $b; auto = $true } | ConvertTo-Json) | Out-Host
           for ($i = 1; $i -le 110; $i++) {
             Start-Sleep 1
@@ -37,9 +57,12 @@ jobs:
             if ($e -match '"state":"(done|failed|prepared|prepare-failed)"') { break }
           }
           ($e -split "`n") | Where-Object { $_ -match 'extInstall' } | ForEach-Object { Write-Host "EV $_" }
-          $seen = (Invoke-RestMethod http://127.0.0.1:41730/api/browsers -Headers $h | Where-Object id -eq $b).lastSeen
-          Write-Host "RESULT $b open=${{ matrix.open }} ${{ matrix.way }}: $($Matches[1]) after $i s, extension connected: $([bool]$seen)"
-          Get-Process chrome, msedge, PDM -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { Write-Host "WINDOW $($_.Name): $($_.MainWindowTitle)" }
+          Write-Host "$($Matches[1]) after $i s"
+          # "done" means that the extension has connected to PDM
+          if ($way -eq 'auto') { if ($Matches[1] -eq 'done') { exit 0 } else { exit 1 } }
+          if ($Matches[1] -ne 'prepared') { exit 1 }
+
+          # hold the button down over PDM, start the drag, let go over the browser
           Add-Type -Name M -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);'
           function Rect($name) { $r = New-Object W.M+R; $w = Get-Process $name | Where-Object { $_.MainWindowTitle -match 'Personal|Extensions' } | Select-Object -First 1; [W.M]::GetWindowRect($w.MainWindowHandle, [ref]$r) | Out-Null; Write-Host "RECT $name $($w.MainWindowTitle) $($r.L) $($r.T) $($r.Rt) $($r.B)"; return $r }
           function Move-To($x, $y) { [W.M]::SetCursorPos($x, $y) | Out-Null; [W.M]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero) }
@@ -62,4 +85,5 @@ jobs:
             $seen = ($l | Where-Object { $_.id -eq $b }).lastSeen
             if ($seen) { break }; Start-Sleep 1
           }
-          Write-Host "RESULT $b drag: extension connected: $([bool]$seen)"
+          Write-Host "extension connected: $([bool]$seen)"
+          if (-not $seen) { exit 1 }

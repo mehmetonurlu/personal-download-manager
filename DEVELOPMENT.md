@@ -292,6 +292,8 @@ Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_
 - The exe files are not code-signed, so Windows SmartScreen warns on first run ("More info → Run anyway").
 - DRM-protected platforms (Netflix, Disney+, Prime Video…) are not supported.
 
+- `.github/workflows/test.yml` also updates the last release to the new version on a real Windows, and
+  `extension.yml` installs the extension into a real Chrome and Edge. Look at both before a release.
 - The Windows glue has tests that also run in Wine; the commands are at the top of
   `internal/win/glue_windows_test.go`.
 
@@ -306,6 +308,8 @@ Signing switches on when the repository has the variable `SIGNPATH_ORGANIZATION_
 - **Browser extension:** the automatic installation finds the extensions page again (browsers ignore
   its address on the command line). If it still does not work, PDM shows a tile to **drag onto the
   browser**, with the extensions page next to it and Developer mode already on.
+- Fixed: the window that sometimes stayed blank after a start or an update. Windows took the Alt key
+  PDM presses to come to the front for "open the window's menu" and waited for a choice.
 - **Several links at once**, **Check file** (SHA-256, SHA-1, MD5) and **proxy** settings (Windows, none,
   own HTTP or SOCKS5 proxy).
 - **Turkish** interface, installer, notifications and extension (Preferences → General → Language).
