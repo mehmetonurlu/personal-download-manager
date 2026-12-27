@@ -4,26 +4,38 @@ permissions: { contents: read }
 jobs:
   d:
     runs-on: windows-latest
-    timeout-minutes: 8
-    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 }
+    timeout-minutes: 15
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v5
         with: { go-version: '1.24.7', cache: false }
-      - shell: bash
+      - shell: powershell
         run: |
-          go build -o dev/PDM.exe ./cmd/app
-          (./dev/PDM.exe > app.log 2>&1 &)
-          sleep 12
-          for f in / /app.js /i18n.js /app.css /api/state; do echo "== $f"; curl -sI -m 5 http://127.0.0.1:41730$f; done
-          curl -s -m 5 http://127.0.0.1:9222/json || echo no-debug
-          cat > x.mjs <<'X'
-          const t=(await (await fetch('http://127.0.0.1:9222/json')).json()).find(x=>x.type==='page');
-          const w=new WebSocket(t.webSocketDebuggerUrl);let n=0;
-          w.onopen=()=>{for(const m of ['Runtime.enable','Log.enable','Page.enable','Network.enable'])w.send(JSON.stringify({id:++n,method:m}));w.send(JSON.stringify({id:++n,method:'Page.reload'}));
-           setTimeout(()=>w.send(JSON.stringify({id:99,method:'Runtime.evaluate',params:{expression:'location.href+" | "+document.body.innerText.slice(0,300)+" | "+typeof t+" "+typeof S',returnByValue:true}})),3500)};
-          w.onmessage=e=>{const m=JSON.parse(e.data);if(m.id===99||/exception|Log|console|loadingFailed/i.test(m.method||'')||m.method==='Network.responseReceived')console.log(m.method||'eval',JSON.stringify(m.params?.response?{u:m.params.response.url,s:m.params.response.status,t:m.params.response.mimeType}:m.params||m.result).slice(0,900))};
-          setTimeout(()=>process.exit(0),6000);
-          X
-          node x.mjs || true
-          echo "== app.log"; cat app.log
+          $base = $env:LOCALAPPDATA
+          foreach ($c in 'd055e29', '94b9725', 'fa5c375', '221794d', '16a1613') {
+            git checkout -q -f $c
+            Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
+            go build -o "dev/$c/PDM.exe" ./cmd/app
+            if ($LASTEXITCODE) { Write-Host "$c BUILD FAILED"; Remove-Item cmd/app/zz_debug.go; continue }
+            Remove-Item cmd/app/zz_debug.go
+            $env:LOCALAPPDATA = "$PWD\dev\data-$c"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+            foreach ($round in 1, 2) {
+              $p = Start-Process "dev/$c/PDM.exe" -PassThru
+              $ok = 0
+              for ($i = 1; $i -le 25; $i++) {
+                Start-Sleep 1
+                if (Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }) { $ok = $i; break }
+              }
+              Write-Host "RESULT $c round ${round}: interface after $ok s (0 = never)"
+              if (-not $ok) {
+                $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing).Content
+                ($g -split "`n`n" | Where-Object { $_ -match 'main\.|win\.|webview' }) -join "`n`n" | Write-Host
+              }
+              Stop-Process -Id $p.Id -Force; Start-Sleep 3
+              Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
+              Start-Sleep 1
+            }
+            $env:LOCALAPPDATA = $base
+          }
