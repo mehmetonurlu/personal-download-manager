@@ -208,8 +208,10 @@ func PlaceBeside(hwnd, other uintptr, w, h int) {
 	pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&now)))
 	onRight := now.Left+now.Right > mi.Work.Left+mi.Work.Right && !isZoomed(hwnd)
 	pdm, browser := sideBySide(mi.Work, int32(w), int32(h), int32(ScaleDPI(560)), onRight)
-	place(hwnd, pdm)
-	place(other, browser)
+	place(other, browser, true)
+	// PDM's own window is moved before it is raised: raising while a move is still on its way
+	// would put it back to where it was, half behind the browser
+	place(hwnd, pdm, false)
 	Raise(hwnd)
 }
 
@@ -218,7 +220,7 @@ func fillScreen(hwnd uintptr) {
 	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
 	mon, _, _ := pMonitorFromWindow.Call(hwnd, monitorNearest)
 	if r, _, _ := pGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r != 0 {
-		place(hwnd, mi.Work)
+		place(hwnd, mi.Work, true)
 	}
 }
 
@@ -227,7 +229,8 @@ func isZoomed(hwnd uintptr) bool {
 	return r != 0
 }
 
-func place(hwnd uintptr, r rect) {
+// place moves a window. later: do not wait for it, because a busy browser must not block PDM.
+func place(hwnd uintptr, r rect, later bool) {
 	iconic, _, _ := pIsIconic.Call(hwnd)
 	if isZoomed(hwnd) || iconic != 0 {
 		pShowWindowAsync.Call(hwnd, 9) // SW_RESTORE; a maximised window ignores its new size
@@ -235,9 +238,13 @@ func place(hwnd uintptr, r rect) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	const swpNoActivate, swpAsyncWindowPos = 0x0010, 0x4000 // a busy browser must not block PDM
+	const swpNoActivate, swpAsyncWindowPos = 0x0010, 0x4000
+	flags := uintptr(swpNoZOrder | swpNoActivate)
+	if later {
+		flags |= swpAsyncWindowPos
+	}
 	pSetWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top),
-		swpNoZOrder|swpNoActivate|swpAsyncWindowPos)
+		flags)
 }
 
 // Raise puts the window in front of the others without taking the keyboard from them.
