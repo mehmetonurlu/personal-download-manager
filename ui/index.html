@@ -14,33 +14,39 @@
       <img src="logo.svg" alt="">
       <div><b>PDM</b><small id="brandSub">Personal Download Manager</small></div>
     </div>
-    <button class="btn primary" id="bAdd" title="Add a link (Ctrl+N)"></button>
+    <button class="btn primary" id="bAdd" data-t="title" title="Add a link (Ctrl+N)"></button>
     <div class="tb-sep"></div>
-    <button class="btn" id="bResume" title="Resume"></button>
-    <button class="btn" id="bPause" title="Pause"></button>
-    <button class="btn" id="bPauseAll" title="Pause all"></button>
-    <button class="btn ghost-danger" id="bDelete" title="Delete (Del)"></button>
-    <button class="btn" id="bFolder" title="Open folder"></button>
+    <button class="btn" id="bResume" data-t="title" title="Resume"></button>
+    <button class="btn" id="bPause" data-t="title" title="Pause"></button>
+    <button class="btn" id="bPauseAll" data-t="title" title="Pause all"></button>
+    <button class="btn ghost-danger" id="bDelete" data-t="title" title="Delete (Del)"></button>
+    <button class="btn" id="bFolder" data-t="title" title="Open folder"></button>
     <div class="spacer"></div>
-    <label class="search"><span id="iSearch"></span><input id="q" placeholder="Search downloads…" spellcheck="false"></label>
-    <button class="btn icon" id="bPrefs" title="Preferences"></button>
+    <label class="search"><span id="iSearch"></span><input id="q" data-t="placeholder aria-label" placeholder="Search downloads…" aria-label="Search downloads…" spellcheck="false"></label>
+    <button class="btn icon" id="bPrefs" data-t="title aria-label" title="Preferences" aria-label="Preferences"></button>
   </header>
 
   <div class="main">
-    <nav class="sidebar" id="sidebar"></nav>
-    <section class="content">
+    <nav class="sidebar" id="sidebar" data-t="aria-label" aria-label="Categories"></nav>
+    <main class="content">
       <div id="banner"></div>
-      <div class="list-head">
-        <div>File name</div><div class="r">Size</div><div>Status</div><div class="r">Speed</div><div class="r">Time left</div><div class="r">Added</div>
+      <div class="grid" role="grid" aria-multiselectable="true" data-t="aria-label" aria-label="Downloads">
+        <div class="list-head" role="row">
+          <div role="columnheader" data-t>File name</div><div role="columnheader" class="r" data-t>Size</div><div role="columnheader" data-t>Status</div><div role="columnheader" class="r" data-t>Speed</div><div role="columnheader" class="r" data-t>Time left</div><div role="columnheader" class="r c-date" data-t>Added</div>
+        </div>
+        <div class="list" id="list" role="rowgroup"></div>
       </div>
-      <div class="list" id="list"></div>
-      <div class="details hidden" id="details"></div>
-    </section>
+      <div class="details hidden" id="details" role="region" data-t="aria-label" aria-label="Details"></div>
+    </main>
   </div>
 
   <footer class="statusbar" id="statusbar"></footer>
 </div>
 <div class="toasts" id="toasts"></div>
+<!-- read by screen readers only (say() in app.js) -->
+<div class="sr-only" id="say" role="status" aria-live="polite"></div>
+<div class="sr-only" id="sayNow" role="alert" aria-live="assertive"></div>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
