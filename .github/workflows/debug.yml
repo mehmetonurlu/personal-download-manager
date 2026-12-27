@@ -5,7 +5,7 @@ jobs:
   d:
     runs-on: windows-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { before: ['none', 'all', 'Proxy', 'Typing', 'Drag'] } }
+    strategy: { fail-fast: false, matrix: { before: ['none'], n: [1, 2, 3, 4, 5, 6] } }
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, GH_TOKEN: '${{ github.token }}', PDM_TEST_DESKTOP: '1' }
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,8 @@ jobs:
           for ($i = 0; $i -lt 90; $i++) { try { if ((Invoke-RestMethod http://127.0.0.1:41730/api/ping -TimeoutSec 1).version -eq '1.3.0') { break } } catch {}; Start-Sleep 1 }
           Write-Host "1.3.0 answers after $i s"
           Up '1.3.0 updated' 30 | Out-Null
-          Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
-          Start-Process "$dir\PDM.exe"
-          Up '1.3.0 started again' 25 | Out-Null
+          foreach ($n in 1..12) {
+            Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            Start-Process "$dir\PDM.exe"
+            if (-not (Up "start $n" 15)) { break }
+          }
