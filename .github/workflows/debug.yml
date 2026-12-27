@@ -21,7 +21,7 @@ jobs:
         browser: [chrome, edge]
         open: [true]
         way: [drag]
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6, 7]
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
       - shell: powershell
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "resolution: $_" }
-          Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
+          Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`"; `"time`")`nfunc init() { time.AfterFunc(6*time.Second, func() { http.ListenAndServe(`"127.0.0.1:6060`", nil) }) }"
           function Dump($when) {
             $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing -TimeoutSec 5).Content
             Write-Host "DUMP $when"; ($g -split "`n`n" | Where-Object { $_ -match 'goroutine 1 |DragExt|PlaceBeside|Prepare|Raise|browseTo' }) -join "`n`n" | Write-Host; Write-Host 'ENDDUMP'
@@ -61,6 +61,8 @@ jobs:
           ($e -split "`n") | Where-Object { $_ -match 'extInstall' } | ForEach-Object { Write-Host "EV $_" }
           Write-Host "$state after $i s"
           Dump 'prepared'
+          $c = Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }
+          Write-Host "UILOADED $([bool]$c) RESPONDING $((Get-Process PDM).Responding)"
           # "done" means that the extension has connected to PDM
           if ($way -eq 'auto') { if ($state -eq 'done') { exit 0 } else { exit 1 } }
           if ($state -ne 'prepared') { exit 1 }
