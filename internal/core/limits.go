@@ -274,7 +274,7 @@ func (m *Manager) AddTrackers(id string, list []string) (int, error) {
 		return 0, err
 	}
 	if len(mi.Trackers) >= torrent.MaxTrackers {
-		return 0, fmt.Errorf("Bir torrente en fazla %d izleyici eklenebilir.", torrent.MaxTrackers)
+		return 0, fmt.Errorf("A torrent can have at most %d trackers.", torrent.MaxTrackers)
 	}
 	added := mi.MergeTrackers(list)
 	if len(added) > 0 {

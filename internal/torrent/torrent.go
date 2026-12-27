@@ -1411,7 +1411,7 @@ func (r *Reader) Read(b []byte) (int, error) {
 			ok := t.have[i]
 			t.mu.Unlock()
 			if !ok {
-				return 0, errors.New("torrent durdu")
+				return 0, errors.New("the torrent has stopped")
 			}
 		case <-time.After(2 * time.Second):
 			go t.fillAll()

@@ -1077,7 +1077,7 @@ func (d *Download) loadState() bool {
 		if s[0] < 0 || s[1] < s[0] || s[2] >= st.Total || s[1] > s[2]+1 {
 			return false
 		}
-		segs = append(segs, &seg{Start: s[0], Pos: s[1], End: s[2]})
+		segs = append(segs, &seg{Start: s[1], Pos: s[1], End: s[2]}) // what was before Pos counts as finished below
 		missing += s[2] - s[1] + 1
 	}
 	if done := st.Total - missing; done > 0 {

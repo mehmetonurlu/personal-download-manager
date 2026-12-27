@@ -228,7 +228,9 @@ Up to 1.0.8 the app was **Hızlı İndir** (`HizliIndir.exe`, data in `%LOCALAPP
   `POST /api/ext/drag`, and the app starts a native drag of the extension's folder on the window's
   thread. The extensions page accepts folders only while Developer mode is on;
   `PrepareExtensionPage` switches it on.
-- **Texts and translations:** English is the source everywhere. Turkish: `ui/i18n.js` (interface),
+- **Texts and translations:** English is the source everywhere. In the interface, every text goes
+  through `t('…')` with an entry in `TR` (`ui/i18n.js`); messages that come from the engine have their
+  entries in `TR_ENGINE`, palettes in `PALETTE_NAMES` (`app.js`). Turkish: `ui/i18n.js` (interface),
   `internal/core/i18n.go` (tray, notifications, installer), `extension/_locales/` (extension).
 - **The button on videos:** `extension/content.js` (style, size, default position: `spot()`). After
   changing it, press PDM's **reload** (↻) icon on the browser's extensions page.

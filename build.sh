@@ -19,8 +19,8 @@ fetch() {
 }
 if [ ! -f "$CACHE/yt-dlp.exe" ]; then
   # one fixed version, so that the file and the checksum list belong together
-  TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/yt-dlp/yt-dlp/releases/latest)
-  URL=https://github.com/yt-dlp/yt-dlp/releases/download/${TAG##*/}
+  URL=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS)
+  URL=${URL%/*}
   SUM=$(curl -fsSL "$URL/SHA2-256SUMS" | awk '$2 == "yt-dlp.exe" { print $1 }')
   fetch "$CACHE/yt-dlp.exe" "$URL/yt-dlp.exe" "$SUM"
 fi
