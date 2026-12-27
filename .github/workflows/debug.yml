@@ -1,0 +1,29 @@
+name: Debug
+on: { push: { paths: ['.github/workflows/debug.yml'] } }
+permissions: { contents: read }
+jobs:
+  d:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --remote-debugging-port=9222 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24.7', cache: false }
+      - shell: bash
+        run: |
+          go build -o dev/PDM.exe ./cmd/app
+          (./dev/PDM.exe > app.log 2>&1 &)
+          sleep 12
+          for f in / /app.js /i18n.js /app.css /api/state; do echo "== $f"; curl -sI -m 5 http://127.0.0.1:41730$f; done
+          curl -s -m 5 http://127.0.0.1:9222/json || echo no-debug
+          cat > x.mjs <<'X'
+          const t=(await (await fetch('http://127.0.0.1:9222/json')).json()).find(x=>x.type==='page');
+          const w=new WebSocket(t.webSocketDebuggerUrl);let n=0;
+          w.onopen=()=>{for(const m of ['Runtime.enable','Log.enable','Page.enable','Network.enable'])w.send(JSON.stringify({id:++n,method:m}));w.send(JSON.stringify({id:++n,method:'Page.reload'}));
+           setTimeout(()=>w.send(JSON.stringify({id:99,method:'Runtime.evaluate',params:{expression:'location.href+" | "+document.body.innerText.slice(0,300)+" | "+typeof t+" "+typeof S',returnByValue:true}})),3500)};
+          w.onmessage=e=>{const m=JSON.parse(e.data);if(m.id===99||/exception|Log|console|loadingFailed/i.test(m.method||'')||m.method==='Network.responseReceived')console.log(m.method||'eval',JSON.stringify(m.params?.response?{u:m.params.response.url,s:m.params.response.status,t:m.params.response.mimeType}:m.params||m.result).slice(0,900))};
+          setTimeout(()=>process.exit(0),6000);
+          X
+          node x.mjs || true
+          echo "== app.log"; cat app.log
