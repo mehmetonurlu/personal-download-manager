@@ -35,6 +35,13 @@ jobs:
             $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing -TimeoutSec 5).Content
             Write-Host "DUMP $when"; ($g -split "`n`n" | Where-Object { $_ -match 'goroutine 1 |DragExt|PlaceBeside|Prepare|Raise|browseTo' }) -join "`n`n" | Write-Host; Write-Host 'ENDDUMP'
           }
+          python -c "
+          p='internal/win/input.go'; s=open(p,encoding='utf-8').read()
+          s=s.replace('	place(hwnd, pdm, false)\n	Raise(hwnd)\n','	place(hwnd, pdm, false)\n	dbg(hwnd, \\"placed\\")\n	Raise(hwnd)\n	dbg(hwnd, \\"raised\\")\n	go func() { for i := 0; i < 40; i++ { time.Sleep(200 * time.Millisecond); dbg(hwnd, \\"later\\") } }()\n')
+          s=s.replace('	pSetWindowPos.Call(hwnd, 0, uintptr(r.Left)','	r1, _, e1 := pSetWindowPos.Call(hwnd, 0, uintptr(r.Left)')
+          s=s.replace('		flags)\n','		flags)\n	println(\\"SWP\\", hwnd, r.Left, r.Top, r.Right, r.Bottom, r1, e1.Error())\n',1)
+          s+='\nfunc dbg(h uintptr, w string) { var r rect; pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); println(w, h, r.Left, r.Top, r.Right, r.Bottom) }\n'
+          open(p,'w',encoding='utf-8',newline='').write(s)"
           go build -o dev/PDM.exe ./cmd/app
           # no welcome pages: they only come up in a browser that was never used
           foreach ($v in @('Google\Chrome', 'BrowserSignin'), @('Microsoft\Edge', 'BrowserSignin'), @('Microsoft\Edge', 'HideFirstRunExperience')) {
@@ -44,7 +51,7 @@ jobs:
           }
           $b = '${{ matrix.browser }}'; $exe = @{ chrome = 'chrome.exe'; edge = 'msedge.exe' }[$b]
           if ('${{ matrix.open }}' -eq 'true') { Start-Process $exe -ArgumentList '--no-first-run', '--no-default-browser-check', 'https://example.com'; Start-Sleep 8 }
-          Start-Process dev\PDM.exe
+          Start-Process dev\PDM.exe -RedirectStandardError app.log
           for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://127.0.0.1:41730/api/ping | Out-Null; break } catch { Start-Sleep 1 } }
           Start-Sleep 4
           Start-Process curl.exe -ArgumentList '-sN', 'http://127.0.0.1:41730/api/events' -RedirectStandardOutput events.txt -NoNewWindow
@@ -62,6 +69,7 @@ jobs:
           Write-Host "$state after $i s"
           Dump 'prepared'
           $c = Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }
+          Get-Content app.log | ForEach-Object { Write-Host "LOG $_" }
           Write-Host "UILOADED $([bool]$c) RESPONDING $((Get-Process PDM).Responding)"
           # "done" means that the extension has connected to PDM
           if ($way -eq 'auto') { if ($state -eq 'done') { exit 0 } else { exit 1 } }
