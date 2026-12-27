@@ -20,6 +20,7 @@
 package httpdl
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,6 +51,7 @@ type Options struct {
 	MinSplit  int64       // a piece is only split if both halves get at least this much (default 1 MiB)
 	RateLimit int64       // bytes per second, 0 = no limit
 	Client    *http.Client
+	Proxy     func(*http.Request) (*url.URL, error) // nil = from the environment; ignored with Client
 	Logf      func(format string, a ...any)
 }
 
@@ -82,6 +85,31 @@ var ErrStopped = errors.New("stopped")
 
 // ErrChanged: the file on the server is not the one the saved progress belongs to.
 var ErrChanged = errors.New("the file on the server has changed")
+
+// ErrWebPage: the server answered with a web page (a sign-in page, "this link has expired"…)
+// where the file should be. Retrying does not help and the progress is still good.
+var ErrWebPage = errors.New("the server sent a web page instead of the file; the link may have expired or need your browser's session")
+
+// errAgain: ask again at once, without counting it as a failure.
+var errAgain = errors.New("ask again")
+
+// IsNetworkError tells whether err looks like a lost or missing connection, so that waiting
+// for the network may help.
+func IsNetworkError(err error) bool {
+	var op *net.OpError
+	var dns *net.DNSError
+	var ne net.Error
+	return errors.As(err, &op) || errors.As(err, &dns) || (errors.As(err, &ne) && ne.Timeout()) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, errIdle)
+}
+
+// IsDiskError tells whether err comes from writing the file (disk full, drive removed…).
+func IsDiskError(err error) bool {
+	var pe *os.PathError
+	return errors.As(err, &pe)
+}
+
+var errIdle = fmt.Errorf("no data for %d seconds", int(readTimeout.Seconds()))
 
 var permanent = map[int]bool{400: true, 401: true, 403: true, 404: true, 405: true, 410: true, 451: true}
 
@@ -175,7 +203,7 @@ func Start(opt Options) *Download {
 	}
 	d.client = opt.Client
 	if d.client == nil {
-		d.client = NewClient()
+		d.client = NewClient(opt.Proxy)
 	}
 	d.limit.Store(opt.RateLimit)
 	go d.run()
@@ -184,9 +212,12 @@ func Start(opt Options) *Download {
 
 // NewClient returns an HTTP/1.1 client: with HTTP/2 every "connection" would share one TCP
 // connection, which is exactly what multi-connection downloading tries to avoid.
-func NewClient() *http.Client {
+func NewClient(proxy func(*http.Request) (*url.URL, error)) *http.Client {
+	if proxy == nil {
+		proxy = http.ProxyFromEnvironment
+	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 proxy,
 		DialContext:           (&net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   20 * time.Second,
 		ResponseHeaderTimeout: readTimeout,
@@ -319,6 +350,9 @@ func (d *Download) first() error {
 		if err == nil {
 			cr := resp.Header.Get("Content-Range")
 			switch {
+			case resp.StatusCode < 300 && d.isWebPage(resp):
+				resp.Body.Close()
+				return ErrWebPage
 			case resp.StatusCode == http.StatusPartialContent:
 				start, _, total, ok := parseContentRange(cr)
 				if !ok || start != 0 || total < 0 {
@@ -602,8 +636,11 @@ func (d *Download) worker(s *seg, resp *http.Response) {
 				if d.ctx.Err() != nil {
 					break
 				}
+				if errors.Is(err, errAgain) {
+					continue
+				}
 				var pe *PermanentError
-				if errors.As(err, &pe) || errors.Is(err, ErrChanged) {
+				if errors.As(err, &pe) || errors.Is(err, ErrChanged) || errors.Is(err, ErrWebPage) {
 					d.setFatal(err)
 					break
 				}
@@ -752,12 +789,59 @@ func (d *Download) checkRange(r *http.Response, pos int64) error {
 		}
 		return nil
 	case http.StatusOK:
+		if d.isWebPage(r) {
+			return ErrWebPage
+		}
 		// If-Range failed (the file changed) or the server stopped supporting ranges
+		if r.ContentLength == total && d.otherValidator(r) {
+			return errAgain
+		}
 		return ErrChanged
 	case http.StatusRequestedRangeNotSatisfiable:
 		return ErrChanged
 	}
 	return fmt.Errorf("HTTP %d", r.StatusCode)
+}
+
+// otherValidator is asked when the server refused our If-Range although the size is the same.
+// Big sites answer from several machines that may give one file different ETags; if the date
+// is the same it is the same file, and from now on only the date is compared.
+func (d *Download) otherValidator(r *http.Response) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if sent := r.Request.Header.Get("If-Range"); sent != firstNonEmpty(d.etag, d.lastMod) {
+		return true // another connection has switched meanwhile
+	}
+	if d.etag == "" || d.lastMod == "" || r.Header.Get("Last-Modified") != d.lastMod {
+		return false
+	}
+	d.etag = ""
+	return true
+}
+
+// pageExts are names a web page may really have.
+var pageExts = map[string]bool{"": true, ".html": true, ".htm": true, ".xhtml": true, ".shtml": true, ".mht": true,
+	".php": true, ".asp": true, ".aspx": true, ".jsp": true, ".txt": true}
+
+// isWebPage tells whether resp (which starts at the beginning of the file) is an HTML page
+// although the file is something else. The header alone is not trusted: badly configured
+// servers call every unknown file text/html.
+func (d *Download) isWebPage(resp *http.Response) bool {
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if pageExts[strings.ToLower(filepath.Ext(d.opt.Path))] || resp.Header.Get("Content-Disposition") != "" ||
+		!(strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/xhtml")) {
+		return false
+	}
+	raw := resp.Body
+	br := bufio.NewReaderSize(raw, 512)
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, raw}
+	t := time.AfterFunc(readTimeout, func() { raw.Close() })
+	head, _ := br.Peek(512)
+	t.Stop()
+	return strings.HasPrefix(http.DetectContentType(head), "text/html")
 }
 
 var crRe = regexp.MustCompile(`^bytes (\d+)-(\d+)/(\d+|\*)$`)
@@ -816,7 +900,7 @@ func (i *idleReader) Read(p []byte) (int, error) {
 	t := time.AfterFunc(readTimeout, i.close)
 	n, err := i.r.Read(p)
 	if !t.Stop() && err != nil {
-		err = fmt.Errorf("no data for %d seconds", int(readTimeout.Seconds()))
+		err = errIdle
 	}
 	return n, err
 }
@@ -1011,14 +1095,19 @@ func (d *Download) loadState() bool {
 
 // complete moves the finished file into place.
 func (d *Download) complete() error {
-	os.Remove(StatePath(d.opt.Path))
 	dst := d.opt.Path
 	if _, err := os.Stat(dst); err == nil {
 		dst = freeName(dst)
 	}
-	if err := os.Rename(PartPath(d.opt.Path), dst); err != nil {
-		return err
+	// an antivirus program may hold the file for a moment
+	err := os.Rename(PartPath(d.opt.Path), dst)
+	for i := 0; err != nil && i < 10 && d.sleep(500*time.Millisecond); i++ {
+		err = os.Rename(PartPath(d.opt.Path), dst)
 	}
+	if err != nil {
+		return &os.PathError{Op: "rename", Path: dst, Err: err}
+	}
+	os.Remove(StatePath(d.opt.Path)) // only now: without it a failed rename would mean starting over
 	d.mu.Lock()
 	d.finalPath = dst
 	d.mu.Unlock()

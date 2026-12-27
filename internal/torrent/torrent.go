@@ -318,7 +318,7 @@ func (t *Torrent) Close() {
 	t.filesMu.Unlock()
 }
 
-var errStopped = errors.New("durduruldu")
+var errStopped = errors.New("stopped")
 
 // ErrStopped reports whether err means "stopped by us".
 func ErrStopped(err error) bool { return errors.Is(err, errStopped) }
@@ -1325,7 +1325,7 @@ func (t *Torrent) NewReader(ctx context.Context, i int) (*Reader, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.info == nil || i < 0 || i >= len(t.info.Files) {
-		return nil, errors.New("dosya yok")
+		return nil, errors.New("file not found")
 	}
 	if !t.fileWanted[i] {
 		return nil, errors.New("this file was not selected for download")

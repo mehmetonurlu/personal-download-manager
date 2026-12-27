@@ -108,7 +108,7 @@ func NewManager(dataDir string, tools Tools, defaultDownloadDir string, p Platfo
 	m.appUpd.OnEvent = func(i AppUpdateInfo) { m.Broker.Publish("appUpdate", i) }
 	m.appUpd.OnFound = func(i AppUpdateInfo) {
 		if m.platform != nil {
-			m.platform.Notify("PDM "+i.Latest+" is ready", "Open PDM and click “Restart and update”. Your downloads continue after the update.")
+			m.notify("PDM %s is ready", "Open PDM and click “Restart and update”. Your downloads continue after the update.", i.Latest)
 		}
 	}
 	_ = os.MkdirAll(dataDir, 0o755)
@@ -118,12 +118,22 @@ func NewManager(dataDir string, tools Tools, defaultDownloadDir string, p Platfo
 	if m.settings.DownloadDir == "" {
 		m.settings.DownloadDir = defaultDownloadDir
 	}
+	applyProxy(m.settings)
 	go m.saver()
 	go m.scheduler()
 	return m
 }
 
 func (m *Manager) Components() *Components { return m.comps }
+
+// tr translates texts shown outside the interface (notifications).
+func (m *Manager) tr(en string, args ...any) string { return Tr(Lang(m.Settings()), en, args...) }
+
+func (m *Manager) notify(title, msg string, titleArgs ...any) {
+	if m.platform != nil {
+		m.platform.Notify(m.tr(title, titleArgs...), m.tr(msg))
+	}
+}
 
 // AppUpdater checks for and downloads new versions of PDM itself.
 func (m *Manager) AppUpdater() *AppUpdater { return m.appUpd }
@@ -172,7 +182,7 @@ func (m *Manager) load() {
 				case StDownloading, StStarting, StProcessing:
 					d.Status = StQueued // resume what was running when the app closed
 				}
-				d.Speed, d.ETA = 0, 0
+				d.Speed, d.ETA, d.RetryAt = 0, 0, 0
 				if !d.WatchOnly {
 					// nobody is watching right after a start
 					if d.PlayStarted && d.Status == StQueued {
@@ -303,6 +313,18 @@ func (m *Manager) UpdateSettings(s Settings) Settings {
 	if strings.TrimSpace(s.DownloadDir) == "" {
 		s.DownloadDir = old.DownloadDir
 	}
+	if s.ProxyMode != "none" && s.ProxyMode != "manual" {
+		s.ProxyMode = "system"
+	}
+	if s.ProxyURL = strings.TrimSpace(s.ProxyURL); s.ProxyMode == "manual" {
+		if _, err := ParseProxy(s.ProxyURL); err != nil {
+			s.ProxyMode, s.ProxyURL = old.ProxyMode, old.ProxyURL
+		}
+	}
+	if s.Language != "en" && s.Language != "tr" {
+		s.Language = "auto"
+	}
+	applyProxy(s)
 	// fields the program keeps itself; an older copy from the interface must not reset them
 	s.LastUpdateCheck = old.LastUpdateCheck
 	s.TrayHintShown = old.TrayHintShown || s.TrayHintShown
@@ -372,6 +394,14 @@ func (m *Manager) UpdateCheckDue() bool {
 	m.settings.LastUpdateCheck = nowMs()
 	m.markDirty()
 	return true
+}
+
+// UpdateCheckFailed makes the check due again in about an hour (no internet connection…).
+func (m *Manager) UpdateCheckFailed() {
+	m.mu.Lock()
+	m.settings.LastUpdateCheck = time.Now().Add(-19 * time.Hour).UnixMilli()
+	m.markDirty()
+	m.mu.Unlock()
 }
 
 // Stats returns the number of running downloads and their total speed.
@@ -493,8 +523,11 @@ func (m *Manager) Add(r AddRequest) (*Download, error) {
 	if dup := m.FindUnfinished(pu.String(), mode, q); dup != nil && !r.Playlist {
 		return dup, ErrDuplicate
 	}
+	if !isHTTPURL(r.OrigURL) || r.Kind != "file" {
+		r.OrigURL = ""
+	}
 	d := &Download{
-		ID: newID(), URL: pu.String(), MediaURL: r.MediaURL, Referer: r.Referer,
+		ID: newID(), URL: pu.String(), OrigURL: r.OrigURL, MediaURL: r.MediaURL, Referer: r.Referer,
 		Kind: r.Kind, Mode: r.Mode, Quality: q, Playlist: r.Playlist,
 		Title: r.Title, Thumbnail: r.Thumbnail, Site: r.Site, Duration: r.Duration,
 		Dir: strings.TrimSpace(r.Dir), FileName: strings.TrimSpace(r.FileName),
@@ -660,8 +693,13 @@ func (m *Manager) Action(ids []string, action string) error {
 				go j.kill()
 			} else if d.Status == StQueued {
 				d.Status = StPaused
+				stopWaiting(d)
 			}
 		case "resume":
+			stopWaiting(d) // "Try now" while it waits for the connection
+			if j == nil && d.Status == StError && d.Kind == "file" && d.Downloaded == 0 {
+				d.NoNative, d.NoAria = false, false // nothing to continue: begin with the best way again
+			}
 			if j == nil && (d.Status == StPaused || d.Status == StError) {
 				d.Status, d.Error = StQueued, ""
 			}
@@ -669,6 +707,11 @@ func (m *Manager) Action(ids []string, action string) error {
 			if j == nil {
 				d.Status, d.Error, d.Progress, d.Downloaded = StQueued, "", 0, 0
 				d.NoAria, d.NoSubs, d.NoNative = false, false, false
+				d.changes, d.retries = 0, 0
+				stopWaiting(d)
+				if d.Kind == "file" {
+					httpdl.Discard(d.FilePath) // really from the start
+				}
 				resetStats(d)
 			}
 		case "schedule": // wait for the scheduler's time window
@@ -680,6 +723,7 @@ func (m *Manager) Action(ids []string, action string) error {
 			}
 		case "now": // leave the scheduler and start as soon as possible
 			d.Scheduled = false
+			stopWaiting(d)
 			if j == nil && (d.Status == StPaused || d.Status == StError || d.Status == StQueued) {
 				d.Status, d.Error = StQueued, ""
 			}
@@ -736,6 +780,13 @@ func (m *Manager) Action(ids []string, action string) error {
 	}
 	m.schedule()
 	return nil
+}
+
+// stopWaiting ends the pause after a lost connection.
+func stopWaiting(d *Download) {
+	if d.RetryAt != 0 {
+		d.RetryAt, d.Phase = 0, ""
+	}
 }
 
 func (m *Manager) PauseAll() {
@@ -941,8 +992,9 @@ func (m *Manager) schedule() {
 	// with the scheduler switched off, scheduled downloads simply run
 	open := !m.settings.SchedEnabled || m.schedOpenLocked()
 	var queued []*Download
+	now := nowMs()
 	for _, d := range m.downloads {
-		if d.Status == StQueued && m.jobs[d.ID] == nil && (!d.Scheduled || open) {
+		if d.Status == StQueued && m.jobs[d.ID] == nil && d.RetryAt <= now && (!d.Scheduled || open) {
 			if d.Stream {
 				// something the user is watching right now never waits in the queue
 				m.startLocked(d)
@@ -970,7 +1022,9 @@ func (m *Manager) startLocked(d *Download) {
 	}
 	t := m.comps.Tools()
 	s := m.settings
-	hasAria := fileExists(t.Aria2())
+	proxy, _ := childProxy(d.URL)
+	// aria2 cannot use SOCKS proxies, and going around the user's proxy would be worse than slow
+	hasAria := fileExists(t.Aria2()) && !isSocks(proxy)
 	var cmd *exec.Cmd
 	j := &job{}
 	cookieFile := ""
@@ -985,6 +1039,9 @@ func (m *Manager) startLocked(d *Download) {
 	}
 	if d.Kind == "file" && strings.HasPrefix(strings.ToLower(d.URL), "ftp:") && !hasAria {
 		d.Status, d.Error = StError, "aria2 is needed for FTP downloads. Install it in Preferences > Components."
+		if isSocks(proxy) {
+			d.Error = "FTP downloads do not work through a SOCKS proxy."
+		}
 		m.publishLocked(d)
 		return
 	}
@@ -1130,7 +1187,7 @@ func (m *Manager) finish(id string, j *job, werr error) {
 	delete(m.jobs, id)
 	d := m.downloads[id]
 	notify := false
-	var title, statTxt string
+	var title, statTxt, statLoc string
 	if d != nil {
 		tickStats(d, j)
 	}
@@ -1167,8 +1224,11 @@ func (m *Manager) finish(id string, j *job, werr error) {
 			}
 		}
 		d.CompletedAt = nowMs()
+		d.retries, d.lastDone = 0, 0
+		markFiles(d)
 		finishStats(d)
-		statTxt = statSummary(d)
+		statTxt = statSummary(d, "en") // the interface translates it
+		statLoc = statSummary(d, Lang(m.settings))
 		d.Log = nil // not needed any more; keeps downloads.json small
 		if !d.Playlist {
 			d.TempFiles = nil // a playlist keeps them for "Delete with file"
@@ -1183,7 +1243,14 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		d.NoSubs = true
 		d.Status, d.Error = StQueued, ""
 		d.Log = append(d.Log, "Subtitles could not be downloaded; downloading the video without them…")
-	case j.nat != nil && !j.permanent && !d.NoNative && (hasAriaTool(m) || fileExists(m.comps.Tools().YtDlp())):
+	case j.nat != nil && j.permanent && d.OrigURL != "" && d.OrigURL != d.URL && !httpdl.IsDiskError(werr):
+		// the final address behind a redirect often works only for a while: the original link
+		// leads to a fresh one. The engine checks that it is the same file.
+		d.URL, d.OrigURL = d.OrigURL, ""
+		d.Status, d.Error = StQueued, ""
+		d.Log = append(d.Log, "The link has expired; trying the original link…")
+	case j.nat != nil && m.retryNativeLocked(d, j, werr):
+	case j.nat != nil && !j.permanent && !j.nat.Stats().Resumable && !d.NoNative && (hasAriaTool(m) || fileExists(m.comps.Tools().YtDlp())):
 		// the PDM engine could not finish it: try aria2 / yt-dlp once
 		d.NoNative = true
 		d.Status, d.Error = StQueued, ""
@@ -1219,10 +1286,10 @@ func (m *Manager) finish(id string, j *job, werr error) {
 	m.mu.Unlock()
 	if notify && m.platform != nil {
 		msg := title
-		if statTxt != "" {
-			msg += "\n" + statTxt
+		if statLoc != "" {
+			msg += "\n" + statLoc
 		}
-		m.platform.Notify("Download complete", msg)
+		m.platform.Notify(m.tr("Download complete"), msg)
 	}
 	if notify {
 		msg := "Completed: " + title
@@ -1232,6 +1299,28 @@ func (m *Manager) finish(id string, j *job, werr error) {
 		m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": msg})
 	}
 	m.schedule()
+}
+
+// markFiles tells Windows that the files of a finished download come from the internet.
+func markFiles(d *Download) {
+	if MarkFromInternet == nil || d.WatchOnly || d.Kind == "media" {
+		return // videos and MP3 made by yt-dlp / FFmpeg cannot run anything
+	}
+	paths := []string{d.FilePath} // for a torrent with several files: its folder
+	host := d.URL
+	if d.Kind == "torrent" {
+		host = ""
+		for _, f := range d.Files {
+			paths = append(paths, filepath.Join(d.FilePath, filepath.FromSlash(f.Path)))
+		}
+	}
+	go func(ref string) {
+		for _, p := range paths {
+			if fileExists(p) {
+				_ = MarkFromInternet(p, host, ref)
+			}
+		}
+	}(d.Referer)
 }
 
 func hasAriaTool(m *Manager) bool { return fileExists(m.comps.Tools().Aria2()) }
@@ -1263,7 +1352,7 @@ func (m *Manager) Relink(id, raw string) error {
 		// a different downloader takes over: the progress of the other one cannot be used
 		d.Downloaded, d.Progress = 0, 0
 	}
-	d.URL = pu.String()
+	d.URL, d.OrigURL = pu.String(), ""
 	d.NoNative, d.NoAria, d.Error = false, false, ""
 	if d.Status == StError {
 		d.Status = StPaused

@@ -27,7 +27,7 @@ func (stub) Browsers() []core.BrowserInfo {
 		{ID: "edge", Name: "Microsoft Edge", Installed: true, Supported: true},
 		{ID: "brave", Name: "Brave", Installed: true, Supported: true},
 		{ID: "opera", Name: "Opera", Supported: true},
-		{ID: "firefox", Name: "Mozilla Firefox", Installed: true, Note: "Firefox only accepts extensions signed by Mozilla"},
+		{ID: "firefox", Name: "Mozilla Firefox", Installed: true, Supported: true, Store: true, Note: "The Firefox extension is not on Mozilla's add-on site yet"},
 	}
 }
 func (stub) InstallExtension(id, dir string) (string, error) { return id + "://extensions", nil }

@@ -70,6 +70,15 @@ func LooksDownloadable(text string) (string, bool) {
 			return u.String(), true
 		}
 	}
+	if isMediaPage(u) {
+		return u.String(), true
+	}
+	return "", false
+}
+
+// isMediaPage tells whether u is a video or song page of a site in mediaHosts.
+func isMediaPage(u *url.URL) bool {
+	h := strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), "m.")
 	full := u.Path + "?" + u.RawQuery
 	for _, m := range mediaHosts {
 		if h != m.host && !strings.HasSuffix(h, "."+m.host) {
@@ -77,17 +86,17 @@ func LooksDownloadable(text string) (string, bool) {
 		}
 		if len(m.paths) == 0 {
 			if u.Path != "" && u.Path != "/" {
-				return u.String(), true
+				return true
 			}
 			continue
 		}
 		for _, p := range m.paths {
 			if strings.Contains(full, p) {
-				return u.String(), true
+				return true
 			}
 		}
 	}
-	return "", false
+	return false
 }
 
 func imageExt(ext string) bool {

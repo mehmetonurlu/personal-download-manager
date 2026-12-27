@@ -44,7 +44,7 @@ func announce(ctx context.Context, tracker string, r announceReq) (*announceResp
 	case "udp":
 		return announceUDP(ctx, u, r)
 	}
-	return nil, fmt.Errorf("desteklenmeyen tracker: %s", u.Scheme)
+	return nil, fmt.Errorf("unsupported tracker: %s", u.Scheme)
 }
 
 func announceHTTP(ctx context.Context, u *url.URL, r announceReq) (*announceResp, error) {

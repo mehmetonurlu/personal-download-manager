@@ -220,7 +220,11 @@ func (m *Manager) startPowerCountdownLocked() {
 	if m.platform != nil {
 		go func() {
 			m.platform.ShowWindow()
-			m.platform.Notify("Downloads finished", "The computer will "+powerName(action)+" in 60 seconds. Open the app to cancel.")
+			msg := "The computer will go to sleep in 60 seconds. Open the app to cancel."
+			if action == "shutdown" {
+				msg = "The computer will shut down in 60 seconds. Open the app to cancel."
+			}
+			m.notify("Downloads finished", msg)
 		}()
 	}
 }
@@ -246,11 +250,4 @@ func (m *Manager) cancelPowerLocked() bool {
 	m.powerPending = m.afterDone != ""
 	m.Broker.Publish("powerCountdown", map[string]interface{}{"action": ""})
 	return true
-}
-
-func powerName(a string) string {
-	if a == "shutdown" {
-		return "shut down"
-	}
-	return "go to sleep"
 }
