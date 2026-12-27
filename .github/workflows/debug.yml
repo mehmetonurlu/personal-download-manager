@@ -1,49 +1,36 @@
 name: Debug
-on: { push: { paths: ['.github/workflows/debug.yml'] } }
+on: { push: { paths: ['.github/workflows/debug.yml', 'internal/win/**'] } }
 permissions: { contents: read }
 jobs:
-  d:
+  ext:
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { before: ['none'], n: [1, 2, 3, 4, 5, 6] } }
-    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, GH_TOKEN: '${{ github.token }}', PDM_TEST_DESKTOP: '1' }
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true, false], way: [auto, prepare] } }
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version: '1.24.7', cache: false }
       - shell: powershell
         run: |
-          Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
-          ./build.ps1 | Out-Null
-          $dir = "$env:LOCALAPPDATA\Programs\PDM"
-          $what = '${{ matrix.before }}'
-          if ($what -eq 'all') { $env:GOOS=''; go test -v ./internal/win | Select-String '^(---|ok|FAIL)' | Out-Host }
-          elseif ($what -ne 'none') { $env:GOOS=''; go test -v -run $what ./internal/win | Select-String '^(---|ok|FAIL)' | Out-Host }
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' | Select-Object Proxy*, Auto* | Format-List | Out-Host
-          Add-Type -Name K -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'
-          foreach ($k in 1, 2, 16, 17, 18) { Write-Host "key $k $([W.K]::GetAsyncKeyState($k))" }
-          function Up($what, $secs) {
-            for ($i = 1; $i -le $secs; $i++) {
-              Start-Sleep 1
-              $c = Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }
-              if ($c) { Write-Host "RESULT ${what}: interface after $i s"; return $true }
-            }
-            Write-Host "RESULT ${what}: never"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'PDM|webview' } | ForEach-Object { Write-Host "$($_.CreationDate) $($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine.Substring(0, [Math]::Min(230, $_.CommandLine.Length)))" }
-            Get-NetTCPConnection -LocalPort 41730 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "tcp $($_.State) $($_.LocalPort)-$($_.RemotePort) pid $($_.OwningProcess)" }
-            try { $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing -TimeoutSec 5).Content
-              ($g -split "`n`n" | Where-Object { $_ -match 'main\.|win\.|webview|goroutine 1 ' }) -join "`n`n" | Write-Host } catch { Write-Host "no dump: $_" }
-            return $false
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "resolution: $_" }
+          go build -o dev/PDM.exe ./cmd/app
+          $b = '${{ matrix.browser }}'; $exe = @{ chrome = 'chrome.exe'; edge = 'msedge.exe' }[$b]
+          if ('${{ matrix.open }}' -eq 'true') { Start-Process $exe -ArgumentList '--no-first-run', '--no-default-browser-check', 'https://example.com'; Start-Sleep 8 }
+          Start-Process dev\PDM.exe
+          for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod http://127.0.0.1:41730/api/ping | Out-Null; break } catch { Start-Sleep 1 } }
+          Start-Sleep 4
+          Start-Process curl.exe -ArgumentList '-sN', 'http://127.0.0.1:41730/api/events' -RedirectStandardOutput events.txt -NoNewWindow
+          Start-Sleep 1
+          $h = @{ 'X-PDM-Key' = (Get-Content "$env:LOCALAPPDATA\PDM\ext-key") }
+          $path = @{ auto = '/api/install-extension'; prepare = '/api/ext/prepare' }['${{ matrix.way }}']
+          Invoke-RestMethod "http://127.0.0.1:41730$path" -Method Post -Headers $h -ContentType 'application/json' -Body (@{ browser = $b; auto = $true } | ConvertTo-Json) | Out-Host
+          for ($i = 1; $i -le 110; $i++) {
+            Start-Sleep 1
+            $e = Get-Content events.txt -Raw -Encoding UTF8
+            if ($e -match '"state":"(done|failed|prepared|prepare-failed)"') { break }
           }
-          gh release download v1.2.2 -p PDM-Setup.exe -D old
-          Start-Process old\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
-          Up '1.2.2 installed' 90 | Out-Null
-          Start-Process dist\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
-          for ($i = 0; $i -lt 90; $i++) { try { if ((Invoke-RestMethod http://127.0.0.1:41730/api/ping -TimeoutSec 1).version -eq '1.3.0') { break } } catch {}; Start-Sleep 1 }
-          Write-Host "1.3.0 answers after $i s"
-          Up '1.3.0 updated' 30 | Out-Null
-          foreach ($n in 1..12) {
-            Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
-            Start-Process "$dir\PDM.exe"
-            if (-not (Up "start $n" 15)) { break }
-          }
+          ($e -split "`n") | Where-Object { $_ -match 'extInstall' } | ForEach-Object { Write-Host "EV $_" }
+          $seen = (Invoke-RestMethod http://127.0.0.1:41730/api/browsers -Headers $h | Where-Object id -eq $b).lastSeen
+          Write-Host "RESULT $b open=${{ matrix.open }} ${{ matrix.way }}: $($Matches[1]) after $i s, extension connected: $([bool]$seen)"
+          Get-Process chrome, msedge, PDM -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { Write-Host "WINDOW $($_.Name): $($_.MainWindowTitle)" }
