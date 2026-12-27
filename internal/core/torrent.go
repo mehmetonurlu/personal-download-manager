@@ -230,7 +230,7 @@ func (m *Manager) fetchTorrentFile(ctx context.Context, u, cookieID string) ([]b
 			req.Header.Set("Cookie", c)
 		}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := plainClient.Do(req)
 	if err != nil {
 		return nil, errors.New("The torrent file could not be downloaded: " + err.Error())
 	}
@@ -647,7 +647,7 @@ func (m *Manager) mediaSource(ctx context.Context, id string, i int) (rs io.Read
 			return nil, "", 0, nil, err
 		}
 		if i < 0 || i >= len(mi.Info.Files) {
-			return nil, "", 0, nil, errors.New("dosya yok")
+			return nil, "", 0, nil, errors.New("file not found")
 		}
 		return openFile(torrentFilePath(&dd, mi.Info, i))
 	}

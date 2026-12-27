@@ -8,6 +8,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,6 +50,7 @@ var (
 	hwnd     uintptr
 	busy     sync.Mutex
 	finalDir string
+	lang     string // "tr" or "en"
 
 	// update mode: started by the app itself ("Restart and update"). Installs over the
 	// current installation with its current options and starts the app again.
@@ -118,8 +120,13 @@ func normalizeDir(d string) string {
 }
 
 func main() {
+	core.SystemProxy = win.SystemProxy
+	core.SystemLang = win.SystemLang
+	lang = core.SavedLang(core.DefaultDataDir())
+	win.Tr = tr
+
 	if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
-		if win.MessageBox(0, "PDM Setup", "Setup needs Microsoft Edge WebView2 (built into Windows 11 and usually installed on Windows 10).\n\nOpen its download page? Run this setup again after installing it.", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
+		if win.MessageBox(0, tr("PDM Setup"), tr("Setup needs Microsoft Edge WebView2 (built into Windows 11 and usually installed on Windows 10).\n\nOpen its download page? Run this setup again after installing it."), win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
 			_ = win.ShellOpen(win.WebView2DownloadURL)
 		}
 		return
@@ -128,15 +135,19 @@ func main() {
 	tmp, _ := os.MkdirTemp("", "pdm-setup")
 	defer os.RemoveAll(tmp)
 
+	title := tr("PDM Setup")
+	if updateMode {
+		title = tr("Updating PDM")
+	}
 	w = webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:  tmp,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
-			Title: map[bool]string{false: "PDM Setup", true: "Updating PDM"}[updateMode], Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
+			Title: title, Width: uint(win.ScaleDPI(780)), Height: uint(win.ScaleDPI(540)), IconId: iconID, Center: true,
 		},
 	})
 	if w == nil {
-		win.MessageBox(0, "PDM Setup", "The setup window could not be opened (WebView2 error).", win.MB_ICONERROR)
+		win.MessageBox(0, tr("PDM Setup"), tr("The setup window could not be opened (WebView2 error)."), win.MB_ICONERROR)
 		return
 	}
 	hwnd = uintptr(w.Window())
@@ -146,7 +157,11 @@ func main() {
 	var installing atomic.Bool // read by the window's close handler, written by the install goroutine
 	webview2.CloseHandler = func() bool {
 		if installing.Load() {
-			return win.MessageBox(hwnd, "PDM Setup", "Setup is still running. Close it anyway?", win.MB_YESNO|win.MB_ICONWARNING) != win.IDYES
+			stay := win.MessageBox(hwnd, tr("PDM Setup"), tr("Setup is still running. Close it anyway?"), win.MB_YESNO|win.MB_ICONWARNING) != win.IDYES
+			// the message box ran a message loop of its own, which drops the signal for what was
+			// dispatched meanwhile (the end of the installation!): send it again
+			w.Dispatch(func() {})
+			return stay
 		}
 		return false
 	}
@@ -162,7 +177,7 @@ func main() {
 	})
 	w.Bind("pickDir", func(cur string) {
 		go func() {
-			p, err := win.PickFolder(hwnd, "Select the install folder", filepath.Dir(cur))
+			p, err := win.PickFolder(hwnd, tr("Select the install folder"), filepath.Dir(cur))
 			if err != nil || p == "" {
 				return
 			}
@@ -197,9 +212,21 @@ func main() {
 		}
 		w.Terminate()
 	})
-	w.SetHtml(page)
+	// the page reads its language from here, before it shows anything
+	w.SetHtml(strings.Replace(page, `<html lang="en">`, `<html lang="`+lang+`">`, 1))
 	w.Run()
 }
+
+// tr translates into the language chosen in an existing installation, else that of Windows.
+func tr(en string, args ...any) string { return core.Tr(lang, en, args...) }
+
+// trMessage translates a component's progress ("Downloading… 5 MB / 80 MB").
+func trMessage(s string) string {
+	head, rest, _ := strings.Cut(s, " ")
+	return strings.TrimSpace(core.Tr(lang, head, noArgs...) + " " + rest)
+}
+
+var noArgs []any // the text is no format string
 
 func step(id, text, state string) { js("logStep", id, text, state) }
 
@@ -209,14 +236,14 @@ func install(o options) (string, error) {
 		dir = defaultDir()
 	}
 	finalDir = dir
-	js("setProgress", 2, "Preparing…")
+	js("setProgress", 2, tr("Preparing…"))
 
 	// 1. stop a running copy
-	step("stop", "Closing the running app", "run")
+	step("stop", tr("Closing the running app"), "run")
 	if updateMode {
 		// the app closes itself after starting us: give it time to stop the downloads and
 		// save the list before anything is forced
-		js("setProgress", 2, "Waiting for PDM to close…")
+		js("setProgress", 2, tr("Waiting for PDM to close…"))
 		for i := 0; i < 60 && core.FindRunningOf(core.AppID) != 0; i++ {
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -235,12 +262,12 @@ func install(o options) (string, error) {
 	}
 	win.KillRunning("PDM.exe")
 	win.RemoveLegacy() // the same program under its old name (Hızlı İndir)
-	step("stop", "App closed", "ok")
+	step("stop", tr("App closed"), "ok")
 
 	// 2. copy files
-	step("files", "Copying files", "run")
+	step("files", tr("Copying files"), "run")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("could not create the folder: %v", err)
+		return "", errors.New(tr("could not create the folder: %v", err))
 	}
 	zr, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
 	if err != nil {
@@ -268,26 +295,26 @@ func install(o options) (string, error) {
 		}
 		os.MkdirAll(filepath.Dir(target), 0o755)
 		if err := extract(f, target); err != nil {
-			return "", fmt.Errorf("could not write %s: %v", f.Name, err)
+			return "", errors.New(tr("could not write %s: %v", f.Name, err))
 		}
 		done += int64(f.UncompressedSize64)
-		js("setProgress", 5+float64(done)*45/float64(total), "Copying: "+filepath.Base(f.Name))
+		js("setProgress", 5+float64(done)*45/float64(total), tr("Copying: %s", filepath.Base(f.Name)))
 	}
-	step("files", "Files copied", "ok")
+	step("files", tr("Files copied"), "ok")
 	exe := filepath.Join(dir, "PDM.exe")
 
 	// 3. shortcuts & registration
-	step("reg", "Creating shortcuts and registry entries", "run")
-	js("setProgress", 52, "Creating shortcuts…")
-	_ = win.CreateShortcut(win.StartMenuShortcut(), exe, "", dir, "Download videos and files fast")
+	step("reg", tr("Creating shortcuts and registry entries"), "run")
+	js("setProgress", 52, tr("Creating shortcuts…"))
+	_ = win.CreateShortcut(win.StartMenuShortcut(), exe, "", dir, tr("Download videos and files fast"))
 	if o.Desktop {
-		_ = win.CreateShortcut(win.DesktopShortcut(), exe, "", dir, "Download videos and files fast")
+		_ = win.CreateShortcut(win.DesktopShortcut(), exe, "", dir, tr("Download videos and files fast"))
 	}
 	_ = win.RegisterProtocol(exe)
 	_ = win.SetAutostart(exe, o.Autostart)
 	setAutostartSetting(o.Autostart)
 	_ = win.WriteUninstallEntry(win.UninstallInfo{InstallDir: dir, Exe: exe, Version: core.AppVersion, SizeKB: dirSizeKB(dir)})
-	step("reg", "Shortcuts and registry entries ready", "ok")
+	step("reg", tr("Shortcuts and registry entries ready"), "ok")
 	js("setProgress", 58, "")
 
 	// 4. extra components
@@ -297,7 +324,7 @@ func install(o options) (string, error) {
 		missing := comps.Missing()
 		for i, id := range missing {
 			name := map[string]string{"ffmpeg": "FFmpeg", "deno": "Deno", "ytdlp": "yt-dlp", "aria2": "aria2"}[id]
-			step("c_"+id, name+" downloading", "run")
+			step("c_"+id, tr("%s downloading", name), "run")
 			base := 58 + float64(i)*40/float64(len(missing))
 			span := 40 / float64(len(missing))
 			stop := make(chan struct{})
@@ -309,7 +336,7 @@ func install(o options) (string, error) {
 					case <-time.After(400 * time.Millisecond):
 						for _, c := range comps.List() {
 							if c.ID == id && c.Busy {
-								js("setProgress", base+c.Progress*span/100, name+": "+c.Message)
+								js("setProgress", base+c.Progress*span/100, name+": "+trMessage(c.Message))
 							}
 						}
 					}
@@ -318,15 +345,15 @@ func install(o options) (string, error) {
 			err := comps.Install(id)
 			close(stop)
 			if err != nil {
-				step("c_"+id, name+" could not be downloaded (the app will try again later)", "warn")
-				warn = "Some components could not be downloaded. PDM will try again automatically when it starts."
+				step("c_"+id, tr("%s could not be downloaded (the app will try again later)", name), "warn")
+				warn = tr("Some components could not be downloaded. PDM will try again automatically.")
 			} else {
-				step("c_"+id, name+" installed", "ok")
+				step("c_"+id, tr("%s installed", name), "ok")
 			}
 		}
 		_ = win.WriteUninstallEntry(win.UninstallInfo{InstallDir: dir, Exe: exe, Version: core.AppVersion, SizeKB: dirSizeKB(dir)})
 	}
-	js("setProgress", 100, "Done")
+	js("setProgress", 100, tr("Done"))
 	return warn, nil
 }
 

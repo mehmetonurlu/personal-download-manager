@@ -26,12 +26,15 @@
 - **A download button on every video.** The browser extension (Chrome, Edge, Brave, Opera, Vivaldi) puts a small button on videos: click it, pick a quality, done. **Alt+D** works too while the mouse is over a video. The extension popup also lists the media it found on the page.
 - **1000+ sites.** YouTube, Instagram, X, SoundCloud and many more (via [yt-dlp](https://github.com/yt-dlp/yt-dlp)). Up to 4K, audio as MP3, subtitles.
 - **Its own fast download engine.** Files are written straight into one file over many connections. A connection that finishes early takes over half of the slowest remaining piece, and **auto boost** adds connections for as long as they make the download faster.
-- **Pause and resume, safely.** Progress is saved every second. If the file on the server changes in the meantime, PDM notices and starts again instead of giving you a broken file.
+- **Pause and resume, safely.** Progress is saved every second. When the connection is lost, PDM waits and goes on by itself. If the file on the server changes in the meantime, PDM notices and starts again instead of giving you a broken file.
 - **Change link.** A download link expired? Right-click → *Change link…*, paste a fresh one and keep what is already downloaded.
 - **Catches browser downloads.** When a download starts in the browser, PDM takes it over before a save dialog even appears.
 - **Torrents, download only.** Magnet links and .torrent files. PDM never uploads a single byte.
 - **Watch while it downloads.** For torrents with video: *Just watch*, *Watch and download* or *Just download*. The built-in player converts MKV, HEVC, AC-3/DTS on the fly, with audio track and subtitle choice.
-- **HTTP, HTTPS and FTP** links.
+- **Several links at once.** Paste a whole list; PDM finds out which are files and which are videos.
+- **Check files.** Compare the SHA-256 (or SHA-1, MD5) of a finished download with the one on its website.
+- **HTTP, HTTPS and FTP** links, through the proxy of Windows or your own (HTTP or SOCKS5).
+- **English and Turkish.** The interface, the installer and the browser extension.
 - **Scheduler and "When done".** Leave downloads to the night hours; put the computer to sleep or shut it down when everything is finished.
 - **Updates itself.** New versions are found within 15 minutes, downloaded in the background and installed with one click (*Restart and update*); unfinished downloads continue afterwards.
 - **Clipboard detection, per-download speed limits, statistics, colour themes** (8 palettes or your own colour, dark and light).
@@ -44,7 +47,7 @@
 
 1. Download [**PDM-Setup.exe**](https://github.com/mehmetonurlu/personal-download-manager/releases/latest/download/PDM-Setup.exe) and run it.
 2. The app is not code-signed yet (a free certificate from SignPath Foundation has been applied for, see the [code signing policy](CODE_SIGNING.md)), so Windows SmartScreen may warn you: click **More info → Run anyway**.
-3. In PDM, open **Preferences → Browser extensions → Install extension** to add the browser extension.
+3. In PDM, open **Preferences → Browser extensions → Install extension**. PDM adds the extension to the browser by itself; if that does not work, drag the tile it shows onto the browser window.
 
 Installing over an older version updates it and keeps your settings and download list.
 
@@ -54,7 +57,7 @@ Installing over an older version updates it and keeps your settings and download
 
 ## Build from source
 
-All you need is [Go](https://go.dev/dl/) 1.23 or newer. Every Go dependency is in `third_party/`, so it builds offline.
+All you need is [Go](https://go.dev/dl/) 1.24 or newer. Every Go dependency is in `third_party/`, so it builds offline.
 
 ```bat
 git clone https://github.com/mehmetonurlu/personal-download-manager.git
@@ -69,6 +72,8 @@ For the folder layout, how the engine works, developing the interface in a brows
 ## Reporting problems
 
 Found a bug or have an idea? Open an [issue](https://github.com/mehmetonurlu/personal-download-manager/issues). Mention your version (Preferences → About) and what kind of link you were downloading.
+
+Security problems: see [SECURITY.md](SECURITY.md). Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

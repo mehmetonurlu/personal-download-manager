@@ -33,7 +33,7 @@
   .path div { flex: 1; height: 38px; display: flex; align-items: center; padding: 0 12px; border-radius: 9px; background: #141821; border: 1px solid #313949; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; user-select: text; }
   .chk { display: flex; gap: 11px; align-items: flex-start; padding: 11px 0; border-bottom: 1px solid #1f2532; cursor: pointer; }
   .chk:last-child { border-bottom: 0; }
-  .chk input { width: 17px; height: 17px; accent-color: #3b82f6; margin-top: 2px; }
+  .chk input { flex: none; width: 17px; height: 17px; accent-color: #3b82f6; margin-top: 2px; }
   .chk b { display: block; font-weight: 600; }
   .chk span { color: #8c95a8; font-size: 12.3px; }
   .foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid #1f2532; margin-top: auto; }
@@ -113,7 +113,7 @@
       <div class="big"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div>
       <h2>PDM is ready!</h2>
       <p class="sub" style="margin:0">Open it from the Start menu or the desktop icon.</p>
-      <div class="tip"><b>Next step:</b> in the app, go to <b>Preferences → Browser extensions</b> and click <b>Install extension</b> next to your browser. A download button will appear on videos.</div>
+      <div class="tip" data-tr="<b>Sonraki adım:</b> uygulamada <b>Tercihler → Tarayıcı eklentileri</b> bölümünü açın ve tarayıcınızın yanındaki <b>Eklentiyi kur</b> düğmesine tıklayın. Videoların üzerinde bir indirme düğmesi görünür."><b>Next step:</b> in the app, go to <b>Preferences → Browser extensions</b> and click <b>Install extension</b> next to your browser. A download button will appear on videos.</div>
       <div class="tip" id="warnTip" style="display:none"></div>
     </div>
     <label class="chk" style="justify-content:center;border:0;margin-top:8px"><input type="checkbox" id="oLaunch" checked><div><b>Start PDM now</b></div></label>
@@ -121,6 +121,55 @@
   </section>
 </main>
 <script>
+  // Turkish texts by their English source; the program sets the language on <html>.
+  const TR = {
+    'for videos and files': 'videolar ve dosyalar için',
+    'Welcome': 'Hoş geldiniz', 'Options': 'Seçenekler', 'Install': 'Kur', 'Done': 'Bitti',
+    'Welcome to the setup': 'Kuruluma hoş geldiniz',
+    'In a few steps, Personal Download Manager will be installed on your computer.': 'Personal Download Manager birkaç adımda bilgisayarınıza kurulacak.',
+    'Fast multi-connection downloads': 'Çoklu bağlantıyla hızlı indirme',
+    'Files are split into pieces that download at the same time, with auto boost.': 'Dosyalar parçalara bölünüp aynı anda indirilir; hız otomatik olarak artırılır.',
+    'Videos from 1000+ sites': '1000’den fazla siteden video',
+    'YouTube, Instagram, TikTok, X, Facebook… up to 4K, or as MP3.': 'YouTube, Instagram, TikTok, X, Facebook… 4K’ya kadar veya MP3 olarak.',
+    'Browser extension': 'Tarayıcı eklentisi',
+    'A download button on videos in Chrome, Edge, Brave, Opera and Vivaldi.': 'Chrome, Edge, Brave, Opera ve Vivaldi’de videoların üzerinde indirme düğmesi.',
+    'Cancel': 'İptal', 'Next': 'İleri', 'Back': 'Geri', 'Change': 'Değiştir', 'Close': 'Kapat', 'Finish': 'Bitir', 'Update': 'Güncelle',
+    'Setup options': 'Kurulum seçenekleri',
+    'No administrator rights needed; the app is installed for your user account only.': 'Yönetici izni gerekmez; uygulama yalnızca sizin kullanıcı hesabınıza kurulur.',
+    'Install folder': 'Kurulum klasörü',
+    'Create a desktop shortcut': 'Masaüstü kısayolu oluştur',
+    'Start in the background with Windows': 'Windows ile birlikte arka planda başlat',
+    'Catches videos from the extension right away. You can turn this off later in Preferences.': 'Eklentinin gönderdiği videolar hemen yakalanır. Daha sonra Tercihler’den kapatabilirsiniz.',
+    'Download extra components now (~135 MB)': 'Ek bileşenleri şimdi indir (~135 MB)',
+    'Download missing components now': 'Eksik bileşenleri şimdi indir',
+    'FFmpeg and Deno: needed for every YouTube quality and for MP3 conversion. If you leave this off, the app downloads them the first time it starts.': 'FFmpeg ve Deno: tüm YouTube kaliteleri ve MP3’e dönüştürme için gereklidir. İşaretlemezseniz uygulama ilk açılışta indirir.',
+    'Installing…': 'Kuruluyor…',
+    'This can take a few minutes, depending on your connection.': 'Bağlantınıza bağlı olarak birkaç dakika sürebilir.',
+    'Preparing…': 'Hazırlanıyor…',
+    'PDM is ready!': 'PDM hazır!',
+    'Open it from the Start menu or the desktop icon.': 'Başlat menüsünden veya masaüstü simgesinden açabilirsiniz.',
+    'Start PDM now': 'PDM’yi şimdi başlat',
+    'Version {0}': 'Sürüm {0}',
+    'PDM will be updated': 'PDM güncellenecek',
+    'It is already installed. Your settings and download list are kept.': 'PDM zaten kurulu. Ayarlarınız ve indirme listeniz korunur.',
+    '(Hızlı İndir is now called PDM.)': '(Hızlı İndir’in yeni adı PDM.)',
+    'Updating PDM to {0}…': 'PDM {0} sürümüne güncelleniyor…',
+    'PDM will open again by itself in a few seconds. Your settings, download list and unfinished downloads are kept.': 'PDM birkaç saniye içinde kendiliğinden yeniden açılır. Ayarlarınız, indirme listeniz ve tamamlanmamış indirmeleriniz korunur.',
+    '<b>Browser extension:</b> restart your browser once, so the Hızlı İndir extension is replaced by the PDM extension.': '<b>Tarayıcı eklentisi:</b> Hızlı İndir eklentisinin yerini PDM eklentisinin alması için tarayıcınızı bir kez yeniden başlatın.',
+    'Starting PDM…': 'PDM başlatılıyor…',
+    'Note:': 'Not:',
+    'Setup could not finish: {0}': 'Kurulum tamamlanamadı: {0}',
+  };
+  const turkish = document.documentElement.lang === 'tr';
+  const t = (en, arg) => ((turkish && TR[en]) || en).replace('{0}', () => arg);
+  if (turkish) {
+    document.querySelectorAll('[data-tr]').forEach((e) => { e.innerHTML = e.dataset.tr; });
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const n = walk.currentNode, en = n.data.trim();
+      if (TR[en] && !n.parentElement.closest('[data-tr], script')) n.data = n.data.replace(en, () => TR[en]);
+    }
+  }
   let info = {};
   let dir = '';
   const $ = (id) => document.getElementById(id);
@@ -132,25 +181,25 @@
     info = await window.setupInfo();
     dir = info.dir;
     $('dir').textContent = dir;
-    $('ver').textContent = 'Version ' + info.version;
+    $('ver').textContent = t('Version {0}', info.version);
     if (info.existing) {
-      $('wTitle').textContent = 'PDM will be updated';
-      $('wSub').textContent = 'It is already installed. Your settings and download list are kept.' + (info.legacy ? ' (Hızlı İndir is now called PDM.)' : '');
-      $('bInstall').textContent = 'Update';
-      $('oComp').closest('label').querySelector('b').textContent = 'Download missing components now';
+      $('wTitle').textContent = t('PDM will be updated');
+      $('wSub').textContent = t('It is already installed. Your settings and download list are kept.') + (info.legacy ? ' ' + t('(Hızlı İndir is now called PDM.)') : '');
+      $('bInstall').textContent = t('Update');
+      $('oComp').closest('label').querySelector('b').textContent = t('Download missing components now');
     }
     if (info.auto) {
       // update mode (started by the app): install with the current options, then start PDM again
       dir = info.auto.dir;
-      $('pTitle').textContent = 'Updating PDM to ' + info.version + '…';
-      $('pSub').textContent = 'PDM will open again by itself in a few seconds. Your settings, download list and unfinished downloads are kept.';
+      $('pTitle').textContent = t('Updating PDM to {0}…', info.version);
+      $('pSub').textContent = t('PDM will open again by itself in a few seconds. Your settings, download list and unfinished downloads are kept.');
       go(2);
       window.install({ dir, desktop: !!info.auto.desktop, autostart: !!info.auto.autostart, components: false });
       return;
     }
     if (info.legacy) {
       $('warnTip').style.display = 'block';
-      $('warnTip').innerHTML = '<b>Browser extension:</b> restart your browser once, so the Hızlı İndir extension is replaced by the PDM extension.';
+      $('warnTip').innerHTML = t('<b>Browser extension:</b> restart your browser once, so the Hızlı İndir extension is replaced by the PDM extension.');
     }
   }
   function pick() { window.pickDir(dir); }
@@ -167,12 +216,12 @@
     el.className = state; el.textContent = text;
   }
   function installDone(warn) {
-    if (info.auto) { setProgress(100, 'Starting PDM…'); setTimeout(() => window.finishSetup(true), 700); return; }
-    if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = ($('warnTip').innerHTML ? $('warnTip').innerHTML + '<br>' : '') + '<b>Note:</b> ' + warn; }
+    if (info.auto) { setProgress(100, t('Starting PDM…')); setTimeout(() => window.finishSetup(true), 700); return; }
+    if (warn) { $('warnTip').style.display = 'block'; $('warnTip').innerHTML = ($('warnTip').innerHTML ? $('warnTip').innerHTML + '<br>' : '') + '<b>' + t('Note:') + '</b> ' + warn; }
     setTimeout(() => go(3), 500);
   }
   function installFailed(msg) {
-    $('err').textContent = 'Setup could not finish: ' + msg;
+    $('err').textContent = t('Setup could not finish: {0}', msg);
     $('bClose2').style.display = '';
   }
   function finish() { window.finishSetup($('oLaunch').checked); }

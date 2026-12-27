@@ -4,6 +4,7 @@
 package win
 
 import (
+	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -47,6 +48,7 @@ var (
 	pSHCreateItemFromParsingName = shell32.NewProc("SHCreateItemFromParsingName")
 	pDwmSetWindowAttribute       = dwmapi.NewProc("DwmSetWindowAttribute")
 	pGetModuleHandleW            = kernel32.NewProc("GetModuleHandleW")
+	pGetUserDefaultUILanguage    = kernel32.NewProc("GetUserDefaultUILanguage")
 	pCoInitializeEx              = ole32.NewProc("CoInitializeEx")
 	pCoUninitialize              = ole32.NewProc("CoUninitialize")
 	pCoCreateInstance            = ole32.NewProc("CoCreateInstance")
@@ -63,6 +65,25 @@ const (
 	MB_TOPMOST      = 0x40000
 	IDYES           = 6
 )
+
+// Tr translates the texts this package shows to the user (progress, errors, notes). The app
+// sets it; the English text is the key.
+var Tr = func(en string, args ...any) string {
+	if len(args) == 0 {
+		return en
+	}
+	return fmt.Sprintf(en, args...)
+}
+
+// SystemLang is the display language of Windows: "tr" or "en".
+func SystemLang() string {
+	if pGetUserDefaultUILanguage.Find() == nil {
+		if id, _, _ := pGetUserDefaultUILanguage.Call(); id&0x3FF == 0x1F { // LANG_TURKISH
+			return "tr"
+		}
+	}
+	return "en"
+}
 
 func u(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 

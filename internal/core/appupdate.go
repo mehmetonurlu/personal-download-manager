@@ -94,7 +94,7 @@ func NewAppUpdater(dir string) *AppUpdater {
 	u := &AppUpdater{
 		Dir:    dir,
 		info:   AppUpdateInfo{Current: AppVersion, PageURL: updateReleasePage},
-		client: &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}},
+		client: &http.Client{Timeout: 20 * time.Second, Transport: plainTransport},
 	}
 	u.cleanOld()
 	return u

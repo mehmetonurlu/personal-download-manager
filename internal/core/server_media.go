@@ -69,7 +69,7 @@ func (s *Server) hOpenPlayer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Platform == nil {
-		writeErr(w, errors.New("desteklenmiyor"))
+		writeErr(w, errors.New("not supported"))
 		return
 	}
 	if err := s.Platform.OpenInPlayer(s.streamURL(req.ID, req.File)); err != nil {
@@ -263,7 +263,7 @@ func (s *Server) hProbe(w http.ResponseWriter, r *http.Request) {
 		case "audio":
 			label := firstNonEmpty(st.Tags.Title, langNames[strings.ToLower(st.Tags.Language)], strings.ToUpper(st.Tags.Language))
 			if label == "" {
-				label = fmt.Sprintf("Ses %d", len(info.Audio)+1)
+				label = fmt.Sprintf("Audio %d", len(info.Audio)+1)
 			}
 			label += " (" + strings.ToUpper(st.CodecName) + chanLabel(st.Channels) + ")"
 			if st.Disposition.Default == 1 && defAudio == 0 {

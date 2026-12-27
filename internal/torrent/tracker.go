@@ -44,7 +44,7 @@ func announce(ctx context.Context, tracker string, r announceReq) (*announceResp
 	case "udp":
 		return announceUDP(ctx, u, r)
 	}
-	return nil, fmt.Errorf("desteklenmeyen tracker: %s", u.Scheme)
+	return nil, fmt.Errorf("unsupported tracker: %s", u.Scheme)
 }
 
 func announceHTTP(ctx context.Context, u *url.URL, r announceReq) (*announceResp, error) {
@@ -134,7 +134,7 @@ func parseCompact(b []byte, size int) []netip.AddrPort {
 func announceUDP(ctx context.Context, u *url.URL, r announceReq) (*announceResp, error) {
 	host := u.Host
 	if !strings.Contains(host, ":") {
-		return nil, errors.New("udp tracker portu yok")
+		return nil, errors.New("the udp tracker address has no port")
 	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	conn, err := d.DialContext(ctx, "udp", host)

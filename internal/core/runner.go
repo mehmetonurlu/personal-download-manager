@@ -59,6 +59,9 @@ func ytdlpArgs(d *Download, s Settings, t Tools, useAria bool, cookieFile string
 	if cookieFile != "" {
 		a = append(a, "--cookies", cookieFile)
 	}
+	if p, set := childProxy(d.URL); set {
+		a = append(a, "--proxy", p) // yt-dlp hands it on to aria2; "" = no proxy
+	}
 	if useAria {
 		a = append(a,
 			"--downloader", t.Aria2(),
@@ -113,6 +116,9 @@ func aria2DirectArgs(d *Download, s Settings, name, cookieFile string) []string 
 	}
 	if d.Referer != "" {
 		a = append(a, "--referer="+d.Referer)
+	}
+	if p, set := childProxy(d.URL); set {
+		a = append(a, "--all-proxy="+p)
 	}
 	return append(a, "--", d.URL)
 }
@@ -513,7 +519,7 @@ func (d *Download) addTemp(p string) {
 	d.TempFiles = append(d.TempFiles, p)
 }
 
-// FriendlyError turns common yt-dlp errors into Turkish messages.
+// FriendlyError turns common yt-dlp errors into messages people understand.
 func FriendlyError(msg string) string {
 	l := strings.ToLower(msg)
 	switch {

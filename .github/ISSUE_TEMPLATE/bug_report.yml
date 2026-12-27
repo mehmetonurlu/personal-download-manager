@@ -1,0 +1,51 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Türkçe de yazabilirsiniz. You can write in English or Turkish.
+  - type: input
+    id: version
+    attributes:
+      label: PDM version
+      description: Preferences → About
+      placeholder: 1.3.0
+    validations: { required: true }
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options: [Windows 11, Windows 10]
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes:
+      label: What were you doing?
+      options:
+        - Downloading a video or music
+        - Downloading a file
+        - Torrent or magnet link
+        - Browser extension
+        - Player
+        - Installing or updating PDM
+        - Something else
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: If you can, include the link you were downloading (leave out private links) and the text of the error.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: browser
+    attributes:
+      label: Browser (for problems with the extension)
+      placeholder: Chrome 150

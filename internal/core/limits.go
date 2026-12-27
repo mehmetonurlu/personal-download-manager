@@ -135,31 +135,31 @@ func finishStats(d *Download) {
 }
 
 // statSummary is the short "2 min 13 s · avg 12.4 MB/s" line for the completion message.
-func statSummary(d *Download) string {
+func statSummary(d *Download, lang string) string {
 	if d.ActiveMs <= 0 {
 		return ""
 	}
-	s := fmtDuration(d.ActiveMs + d.ProcMs)
+	s := fmtDuration(d.ActiveMs+d.ProcMs, lang)
 	if d.AvgSpeed > 0 {
-		s += " · avg " + fmtSpeedTR(d.AvgSpeed)
+		s += " · " + Tr(lang, "avg %s", fmtSpeedTR(d.AvgSpeed))
 	}
 	return s
 }
 
-func fmtDuration(ms int64) string {
+func fmtDuration(ms int64, lang string) string {
 	sec := (ms + 500) / 1000
 	switch {
 	case sec < 1:
-		return "under 1 s"
+		return Tr(lang, "under 1 s")
 	case sec < 60:
-		return fmt.Sprintf("%d s", sec)
+		return Tr(lang, "%d s", sec)
 	case sec < 3600:
 		if sec%60 == 0 {
-			return fmt.Sprintf("%d min", sec/60)
+			return Tr(lang, "%d min", sec/60)
 		}
-		return fmt.Sprintf("%d min %d s", sec/60, sec%60)
+		return Tr(lang, "%d min %d s", sec/60, sec%60)
 	}
-	return fmt.Sprintf("%d h %d min", sec/3600, (sec%3600)/60)
+	return Tr(lang, "%d h %d min", sec/3600, (sec%3600)/60)
 }
 
 func fmtSpeedTR(bps float64) string {
@@ -274,7 +274,7 @@ func (m *Manager) AddTrackers(id string, list []string) (int, error) {
 		return 0, err
 	}
 	if len(mi.Trackers) >= torrent.MaxTrackers {
-		return 0, fmt.Errorf("Bir torrente en fazla %d izleyici eklenebilir.", torrent.MaxTrackers)
+		return 0, fmt.Errorf("A torrent can have at most %d trackers.", torrent.MaxTrackers)
 	}
 	added := mi.MergeTrackers(list)
 	if len(added) > 0 {

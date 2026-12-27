@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/mehmetonurlu/personal-download-manager/security/policy
+    about: Please do not describe security problems in a public issue.

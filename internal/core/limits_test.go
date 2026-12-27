@@ -84,7 +84,7 @@ func TestStatsMath(t *testing.T) {
 	if d.AvgSpeed != 10<<20 {
 		t.Fatalf("avg %v", d.AvgSpeed)
 	}
-	if s := statSummary(d); s != "12 s · avg 10.0 MB/s" {
+	if s := statSummary(d, "en"); s != "12 s · avg 10.0 MB/s" || statSummary(d, "tr") != "12 sn · ort. 10.0 MB/s" {
 		t.Fatalf("summary %q", s)
 	}
 	d = &Download{Total: 100, StatBase: 100, ActiveMs: 5000}
@@ -92,7 +92,7 @@ func TestStatsMath(t *testing.T) {
 		t.Fatal("nothing downloaded in tracked time: no average")
 	}
 	for in, want := range map[int64]string{400: "under 1 s", 59_400: "59 s", 120_000: "2 min", 3_725_000: "1 h 2 min"} {
-		if got := fmtDuration(in); got != want {
+		if got := fmtDuration(in, "en"); got != want {
 			t.Fatalf("%d: %q want %q", in, got, want)
 		}
 	}

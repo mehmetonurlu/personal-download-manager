@@ -11,22 +11,37 @@
 
   const MIN_W = 200, MIN_H = 120, MARGIN = 6, DRAG_PX = 5;
   const POS_KEY = 'pos:' + location.hostname;
-  const SVG = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  // Firefox answers with promises only in `browser`, Chrome in `chrome`.
+  const api = globalThis.browser && globalThis.browser.runtime ? globalThis.browser : chrome;
+  // read now: after an update of the extension this page can no longer ask for texts
+  const T = {};
+  for (const k of ['tip', 'sending', 'opening', 'queued', 'sent', 'sendFailed', 'reloadPage', 'reloadExt']) T[k] = api.i18n.getMessage(k);
   const ICONS = {
-    dl: SVG('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
-    ok: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-    err: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
-    wait: SVG('<path d="M12 3a9 9 0 1 0 9 9" class="spin"/>'),
+    dl: ['M12 4v11M7 10l5 5 5-5M5 20h14'],
+    ok: ['M5 12.5l4.5 4.5L19 7.5'],
+    err: ['M6 6l12 12M18 6L6 18'],
+    wait: ['M12 3a9 9 0 1 0 9 9', 'spin'],
   };
-  const TIP = 'Download with PDM (Alt+D) — drag to move it';
+  function icon(name) {
+    const el = (tag, attrs) => {
+      const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      return e;
+    };
+    const [d, cls] = ICONS[name] || ICONS.dl;
+    const svg = el('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+    svg.append(el('path', cls ? { d, class: cls } : { d }));
+    return svg;
+  }
 
-  let host = null, root = null, btn = null, current = null, hideT = null, resetT = null, last = 0;
+  let host = null, root = null, btn = null, note = null, current = null, hideT = null, resetT = null, last = 0;
+  let noteUntil = 0;         // the button stays while its message is shown
   let pos = null;            // {fx, fy}: button centre relative to the video (0…1), null = top centre
   let drag = null;           // active drag state
   let mouseX = -1, mouseY = -1;
 
   // ---------- settings from storage ----------
-  function store() { try { return chrome.storage && chrome.storage.local; } catch (_) { return null; } }
+  function store() { try { return api.storage && api.storage.local; } catch (_) { return null; } }
   function applyTheme(t) {
     if (!root || !t || !/^#[0-9a-f]{6}$/i.test(t.a || '') || !/^#[0-9a-f]{6}$/i.test(t.b || '')) return;
     root.host.style.setProperty('--hz-a', t.a);
@@ -42,7 +57,7 @@
     }).catch(() => {});
   }
   try {
-    chrome.storage.onChanged.addListener((ch, area) => {
+    api.storage.onChanged.addListener((ch, area) => {
       if (area !== 'local') return;
       if (ch[POS_KEY]) { pos = ch[POS_KEY].newValue || null; place(); }
       if (ch.theme) applyTheme(ch.theme.newValue);
@@ -55,7 +70,8 @@
     host = document.createElement('div');
     host.style.cssText = 'all:initial;position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;--hz-a:#3b82f6;--hz-b:#06b6d4;';
     root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = `<style>
+    const style = document.createElement('style');
+    style.textContent = `
       .b{pointer-events:auto;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:11px;cursor:pointer;
         color:#fff;background:linear-gradient(135deg,var(--hz-a),var(--hz-b));box-shadow:0 6px 18px rgba(0,0,0,.38),0 0 0 1px rgba(255,255,255,.14) inset;
         opacity:0;transform:translateY(-4px) scale(.96);transition:opacity .15s ease,transform .15s ease,filter .1s;touch-action:none;user-select:none}
@@ -66,8 +82,19 @@
       .b.ok{background:#16a34a}.b.err{background:#dc2626}
       .spin{transform-origin:12px 12px;animation:r .8s linear infinite}
       @keyframes r{to{transform:rotate(360deg)}}
-    </style><button class="b" type="button" title="${TIP}" aria-label="Videoyu indir">${ICONS.dl}</button>`;
-    btn = root.querySelector('.b');
+      .b:focus-visible{outline:2px solid #fff;outline-offset:2px}
+      .n{position:absolute;top:46px;left:0;width:max-content;max-width:260px;padding:8px 11px;border-radius:9px;background:#141821;color:#e8ebf2;
+        font:13px/1.4 "Segoe UI",system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.14) inset}
+      .n:empty{display:none}
+    `;
+    btn = document.createElement('button');
+    btn.className = 'b';
+    btn.type = 'button';
+    note = document.createElement('div'); // says what went wrong, right next to the button
+    note.className = 'n';
+    note.setAttribute('role', 'status');
+    root.append(style, btn, note);
+    resetIcon();
     btn.addEventListener('pointerdown', onDown, true);
     btn.addEventListener('pointermove', onMove, true);
     btn.addEventListener('pointerup', onUp, true);
@@ -142,28 +169,47 @@
   function hide() {
     if (drag) return;
     if (btn) btn.classList.remove('show');
+    if (note) note.textContent = '';
+    noteUntil = 0;
     current = null;
   }
 
   function scheduleHide() {
     clearTimeout(hideT);
-    hideT = setTimeout(hide, 1400);
+    hideT = setTimeout(hide, Math.max(1400, noteUntil - performance.now()));
+  }
+
+  function face(kind, tip) {
+    btn.classList.remove('ok', 'err');
+    if (kind === 'ok' || kind === 'err') btn.classList.add(kind);
+    btn.replaceChildren(icon(kind));
+    btn.title = tip;
+    btn.setAttribute('aria-label', tip);
   }
 
   function resetIcon() {
     if (!btn) return;
-    btn.classList.remove('ok', 'err');
-    btn.innerHTML = ICONS.dl;
-    btn.title = TIP;
+    face('dl', T.tip);
+    note.textContent = '';
+    noteUntil = 0;
   }
 
   function feedback(kind, tip, ms = 2200) {
-    btn.classList.remove('ok', 'err');
-    if (kind === 'ok' || kind === 'err') btn.classList.add(kind);
-    btn.innerHTML = ICONS[kind] || ICONS.dl;
-    btn.title = tip;
+    face(kind, tip);
+    note.textContent = kind === 'err' ? tip : '';
+    noteUntil = kind === 'err' ? performance.now() + ms : 0;
+    if (kind === 'err') placeNote();
     clearTimeout(resetT);
     if (ms) resetT = setTimeout(resetIcon, ms);
+  }
+
+  // centred under the button, but never outside the window
+  function placeNote() {
+    const b = btn.getBoundingClientRect();
+    const w = note.offsetWidth, h = note.offsetHeight;
+    const x = Math.min(Math.max(b.left + (b.width - w) / 2, 4), Math.max(4, innerWidth - w - 4));
+    note.style.left = Math.round(x - b.left) + 'px';
+    note.style.top = b.bottom + 8 + h > innerHeight ? -(h + 8) + 'px' : '46px';
   }
 
   // ---------- drag & click ----------
@@ -216,19 +262,19 @@
     if (!v) return;
     let mediaUrl = v.currentSrc || v.src || '';
     if (!/^https?:/i.test(mediaUrl)) mediaUrl = '';
-    feedback('wait', 'Sending…', 0);
+    feedback('wait', T.sending, 0);
+    let answer;
     try {
-      chrome.runtime.sendMessage(
-        { type: 'download', pageUrl: location.href, mediaUrl, title: document.title, referer: location.href },
-        (res) => {
-          if (chrome.runtime.lastError || !res) { feedback('err', 'Reload the extension'); return; }
-          if (res.ok) feedback('ok', res.launched ? 'Opening PDM…' : res.quick ? 'Added to the queue' : 'Sent to PDM');
-          else feedback('err', res.error || 'Could not send');
-        },
-      );
+      answer = api.runtime.sendMessage({ type: 'download', pageUrl: location.href, mediaUrl, title: document.title, referer: location.href });
     } catch (_) {
-      feedback('err', 'Reload the page');
+      feedback('err', T.reloadPage, 5000);
+      return;
     }
+    answer.then((res) => {
+      if (!res) feedback('err', T.reloadExt, 5000);
+      else if (res.ok) feedback('ok', res.launched ? T.opening : res.quick ? T.queued : T.sent);
+      else feedback('err', res.error || T.sendFailed, res.needPair ? 8000 : 5000);
+    }, () => feedback('err', T.reloadExt, 5000));
   }
 
   // ---------- events ----------
@@ -264,12 +310,12 @@
     const href = a.getAttribute('href');
     e.preventDefault();
     e.stopPropagation();
+    const fallback = () => { location.href = href; }; // let the browser / Windows handle it
     try {
-      chrome.runtime.sendMessage({ type: 'magnet', url: href, title: a.textContent.trim() || document.title, referer: location.href }, (res) => {
-        if (chrome.runtime.lastError || !res || res.fallback) location.href = href; // let the browser / Windows handle it
-      });
+      api.runtime.sendMessage({ type: 'magnet', url: href, title: a.textContent.trim() || document.title, referer: location.href })
+        .then((res) => { if (!res || res.fallback) fallback(); }, fallback);
     } catch (_) {
-      location.href = href;
+      fallback();
     }
   }, true);
 

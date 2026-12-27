@@ -19,14 +19,14 @@ type Palette struct {
 
 // Palettes lists the ready-made themes. "blue" is the original look and stays the default.
 var Palettes = []Palette{
-	{"blue", "Okyanus", "#3b82f6", "#06b6d4"},
-	{"purple", "Gece Moru", "#8b5cf6", "#d946ef"},
+	{"blue", "Ocean", "#3b82f6", "#06b6d4"},
+	{"purple", "Midnight", "#8b5cf6", "#d946ef"},
 	{"green", "Emerald", "#10b981", "#84cc16"},
-	{"teal", "Turkuaz", "#14b8a6", "#22d3ee"},
+	{"teal", "Turquoise", "#14b8a6", "#22d3ee"},
 	{"orange", "Sunset", "#f97316", "#f59e0b"},
-	{"pink", "Pembe", "#ec4899", "#f43f5e"},
-	{"red", "Kor", "#ef4444", "#f97316"},
-	{"gray", "Grafit", "#64748b", "#94a3b8"},
+	{"pink", "Pink", "#ec4899", "#f43f5e"},
+	{"red", "Ember", "#ef4444", "#f97316"},
+	{"gray", "Graphite", "#64748b", "#94a3b8"},
 }
 
 func validPalette(id string) bool {

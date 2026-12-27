@@ -23,7 +23,7 @@ func isHTTPURL(u string) bool {
 
 func nativeConns(d *Download, s Settings) (conns, max int) {
 	conns = clampInt(s.Connections, 1, 16)
-	if d.Single {
+	if d.Single || d.changes >= 2 { // changes: see watchNative
 		return 1, 1
 	}
 	max = conns
@@ -58,7 +58,7 @@ func (m *Manager) startNativeLocked(d *Download, cookieFile string) {
 	id := d.ID
 	nd := httpdl.Start(httpdl.Options{
 		URL: d.URL, Path: d.FilePath, Header: h, Conns: conns, MaxConns: max,
-		RateLimit: int64(effLimitKB(d, s)) * 1024,
+		RateLimit: int64(effLimitKB(d, s)) * 1024, Proxy: ProxyFor,
 		Logf: func(f string, a ...any) {
 			line := fmt.Sprintf(f, a...)
 			m.mu.Lock()
@@ -75,6 +75,7 @@ func (m *Manager) startNativeLocked(d *Download, cookieFile string) {
 	m.jobs[d.ID] = j
 	m.cancelPowerLocked()
 	beginStats(d, j, true)
+	d.RetryAt = 0
 	d.Status, d.Error, d.Phase, d.Speed, d.ETA = StStarting, "", "Connecting…", 0, 0
 	d.Connections = conns
 	m.markDirty()
@@ -130,18 +131,31 @@ func (m *Manager) watchNative(id string, j *job) {
 			if d := m.downloads[id]; d != nil {
 				switch {
 				case err == nil && j.stopReason == "":
+					d.changes = 0
 					d.FilePath = j.nat.FinalPath()
 				case errors.Is(err, httpdl.ErrChanged) && j.stopReason == "":
-					// the saved progress belongs to another version of the file: start again
+					// the saved progress belongs to another version of the file: start again. A server
+					// that says so every time (several machines that disagree about the file) would
+					// keep us starting forever: after two times one connection reads it in one go.
 					httpdl.Discard(d.FilePath)
 					d.Downloaded, d.Progress = 0, 0
+					if d.changes++; d.changes > 5 {
+						d.changes = 0
+						j.permanent = true
+						d.Error = "The file on the server keeps changing, so it could not be downloaded."
+						break
+					}
 					d.Log = append(d.Log, "The file on the server has changed since the download started; downloading it again from the beginning.")
 					j.stopReason = "restart"
 					err = nil
 				case err != nil:
 					var pe *httpdl.PermanentError
-					if errors.As(err, &pe) {
+					if errors.As(err, &pe) || errors.Is(err, httpdl.ErrWebPage) {
 						j.permanent = true
+					}
+					if httpdl.IsDiskError(err) {
+						j.permanent = true // another downloader could not write there either
+						err = fmt.Errorf("the file could not be written: %w", err)
 					}
 					d.Error = FriendlyError(err.Error())
 					d.Log = append(d.Log, "PDM engine: "+err.Error())
@@ -155,3 +169,44 @@ func (m *Manager) watchNative(id string, j *job) {
 		}
 	}
 }
+
+// A download that had been running and lost its connection waits and goes on by itself. Its
+// progress is never thrown away for that.
+const (
+	netRetries  = 24 * 60 // no connection: a try every minute, for a day
+	httpRetries = 10      // the server answers, but with errors
+	freshTries  = 5       // the server cannot continue a file: every try starts from zero
+)
+
+// retryNativeLocked decides what happens after the PDM engine gave up with err: true = d waits
+// in the queue for another try. Caller holds m.mu.
+func (m *Manager) retryNativeLocked(d *Download, j *job, err error) bool {
+	st := j.nat.Stats()
+	if j.permanent || !st.Started {
+		return false
+	}
+	limit := httpRetries
+	switch {
+	case !st.Resumable:
+		limit = freshTries
+	case httpdl.IsNetworkError(err):
+		limit = netRetries
+	}
+	if st.Resumable && st.Done > d.lastDone {
+		d.retries = 0
+	}
+	d.lastDone = st.Done
+	if d.retries++; d.retries > limit {
+		d.retries = 0
+		return false
+	}
+	wait := time.Duration(min(d.retries*10, 60)) * retryUnit
+	d.Status, d.Speed, d.ETA, d.Error = StQueued, 0, 0, ""
+	d.Phase = "Connection lost"
+	d.RetryAt = time.Now().Add(wait).UnixMilli()
+	d.Log = append(d.Log, fmt.Sprintf("Connection lost; trying again in %d seconds. What is already downloaded is kept.", min(d.retries*10, 60)))
+	time.AfterFunc(wait+50*time.Millisecond, m.schedule)
+	return true
+}
+
+var retryUnit = time.Second // a variable only so tests can shorten the waiting

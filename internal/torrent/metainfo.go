@@ -159,7 +159,7 @@ func ParseInfo(raw []byte) (*Info, error) {
 				continue
 			}
 			if len(parts) == 0 {
-				parts = []string{"dosya" + strconv.Itoa(len(info.Files)+1)}
+				parts = []string{"file" + strconv.Itoa(len(info.Files)+1)}
 			}
 			info.Files = append(info.Files, File{Path: path.Join(parts...), Length: n, Offset: off})
 			off += n

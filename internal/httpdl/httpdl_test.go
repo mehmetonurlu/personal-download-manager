@@ -165,6 +165,9 @@ func TestPauseResume(t *testing.T) {
 	if err := wait(t, d2, 20*time.Second); err != nil {
 		t.Fatal(err)
 	}
+	if got := d2.Stats().Done; got != int64(len(data)) {
+		t.Fatalf("finished with %d of %d bytes: something was counted twice", got, len(data))
+	}
 	check(t, p, data)
 }
 

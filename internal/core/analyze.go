@@ -208,6 +208,9 @@ func (m *Manager) runInfo(ctx context.Context, rawURL string, playlist bool, coo
 	if cookieFile != "" {
 		args = append(args, "--cookies", cookieFile)
 	}
+	if p, set := childProxy(rawURL); set {
+		args = append(args, "--proxy", p)
+	}
 	args = append(args, "--", rawURL)
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
@@ -366,7 +369,7 @@ func probeFile(ctx context.Context, rawURL string) (*Analysis, error) {
 	req, _ := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Range", "bytes=0-0")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := plainClient.Do(req)
 	if err != nil {
 		return nil, errors.New("Could not reach the server: " + err.Error())
 	}
@@ -374,7 +377,9 @@ func probeFile(ctx context.Context, rawURL string) (*Analysis, error) {
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("The server returned an error (HTTP %d).", resp.StatusCode)
 	}
-	a := &Analysis{Kind: "file", URL: resp.Request.URL.String(), ContentType: resp.Header.Get("Content-Type")}
+	// the link itself is kept, not the address it redirects to: that one is often signed and
+	// expires, and a download resumed the next day would fail
+	a := &Analysis{Kind: "file", URL: rawURL, ContentType: resp.Header.Get("Content-Type")}
 	if cr := resp.Header.Get("Content-Range"); cr != "" {
 		if i := strings.LastIndex(cr, "/"); i >= 0 {
 			fmt.Sscan(cr[i+1:], &a.Size)

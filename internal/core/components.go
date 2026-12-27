@@ -3,6 +3,8 @@ package core
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -49,6 +52,9 @@ type ComponentInfo struct {
 type compSpec struct {
 	id, name, desc, size string
 	winURL, linuxURL     string
+	repo                 string // with it, "latest" is resolved to one version, so file and checksum belong together
+	sums                 string // checksum list next to winURL
+	sha256               string // of winURL, when it always is the same file
 	path                 func(Tools) string
 	versionArgs          []string
 }
@@ -58,23 +64,27 @@ var compSpecs = []compSpec{
 		id: "ytdlp", name: "yt-dlp", desc: "Video extraction and download engine (1000+ sites)", size: "~23 MB",
 		winURL:   "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
 		linuxURL: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp",
-		path:     Tools.YtDlp, versionArgs: []string{"--version"},
+		repo:     "yt-dlp/yt-dlp", sums: "SHA2-256SUMS",
+		path: Tools.YtDlp, versionArgs: []string{"--version"},
 	},
 	{
 		id: "aria2", name: "aria2", desc: "Multi-connection accelerator (fallback for files, used for videos)", size: "~2.5 MB",
 		winURL:   "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
 		linuxURL: "https://github.com/abcfy2/aria2-static-build/releases/latest/download/aria2-x86_64-linux-musl_static.zip",
+		sha256:   "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288",
 		path:     Tools.Aria2, versionArgs: []string{"--version"},
 	},
 	{
 		id: "ffmpeg", name: "FFmpeg", desc: "Merges video + audio, converts to MP3", size: "~90 MB",
 		winURL: "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip",
+		sums:   "checksums.sha256",
 		path:   Tools.FFmpeg, versionArgs: []string{"-version"},
 	},
 	{
 		id: "deno", name: "Deno", desc: "Needed to unlock every YouTube quality", size: "~43 MB",
 		winURL: "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
-		path:   Tools.Deno, versionArgs: []string{"--version"},
+		repo:   "denoland/deno", sums: "deno-x86_64-pc-windows-msvc.zip.sha256sum",
+		path: Tools.Deno, versionArgs: []string{"--version"},
 	},
 }
 
@@ -219,15 +229,15 @@ func (c *Components) Install(id string) error {
 	c.mu.Lock()
 	if c.state[id].Busy {
 		c.mu.Unlock()
-		return errors.New("zaten indiriliyor")
+		return errors.New("already being downloaded")
 	}
 	c.state[id].Busy = true
 	c.mu.Unlock()
 
 	url := c.urlFor(s)
 	if url == "" {
-		c.setBusy(id, false, 0, "", "Bu sistemde desteklenmiyor")
-		return errors.New("desteklenmiyor")
+		c.setBusy(id, false, 0, "", "Not supported on this system")
+		return errors.New("not supported on this system")
 	}
 	if err := os.MkdirAll(c.tools.Dir, 0o755); err != nil {
 		c.setBusy(id, false, 0, "", err.Error())
@@ -236,7 +246,7 @@ func (c *Components) Install(id string) error {
 	c.setBusy(id, true, 0, "Downloading…", "")
 	tmp := filepath.Join(c.tools.Dir, id+".download")
 	last := time.Now()
-	err := httpDownload(url, tmp, func(done, total int64) {
+	progress := func(done, total int64) {
 		if time.Since(last) < 250*time.Millisecond {
 			return
 		}
@@ -246,13 +256,18 @@ func (c *Components) Install(id string) error {
 			pct = float64(done) * 100 / float64(total)
 		}
 		c.setBusy(id, true, pct, fmt.Sprintf("Downloading… %s / %s", HumanBytes(done), HumanBytes(total)), "")
-	})
+	}
+	err := s.fetch(url, tmp, progress)
+	if errors.Is(err, errChecksum) {
+		// a new version may have been published between the two requests: once more
+		err = s.fetch(url, tmp, progress)
+	}
 	if err != nil {
 		os.Remove(tmp)
 		c.setBusy(id, false, 0, "", "Download failed: "+err.Error())
 		return err
 	}
-	c.setBusy(id, true, 100, "Kuruluyor…", "")
+	c.setBusy(id, true, 100, "Installing…", "")
 	if c.Swap != nil {
 		err = c.Swap(func() error { return c.place(s, tmp) })
 	} else {
@@ -392,9 +407,94 @@ func writeZipEntry(f *zip.File, dst string) error {
 	return out.Close()
 }
 
+var errChecksum = errors.New("the checksum of the downloaded file does not match; it was not installed")
+
+// fetch downloads the component and compares it with the checksum its authors publish.
+// These are programs PDM will run, so without a matching checksum nothing is installed.
+func (s *compSpec) fetch(from, dst string, progress func(done, total int64)) error {
+	if s.repo != "" {
+		tag, err := latestTag(s.repo)
+		if err != nil {
+			return err
+		}
+		from = strings.Replace(from, "/releases/latest/download/", "/releases/download/"+tag+"/", 1)
+	}
+	want := ""
+	if runtime.GOOS == "windows" {
+		want = s.sha256
+	}
+	if s.sums != "" {
+		i := strings.LastIndex(from, "/")
+		list, err := fetchSmall(from[:i+1] + s.sums)
+		if err != nil {
+			return fmt.Errorf("the checksum could not be read: %w", err)
+		}
+		if want = findChecksum(list, from[i+1:]); want == "" {
+			return errors.New("the checksum of the file was not found")
+		}
+	}
+	if err := httpDownload(from, dst, progress); err != nil {
+		return err
+	}
+	if want == "" {
+		return nil // only developer builds on Linux get here
+	}
+	got, err := fileSHA256(dst)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(got, want) {
+		return errChecksum
+	}
+	return nil
+}
+
+func fetchSmall(u string) (string, error) {
+	resp, err := httpClient.Get(u)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return string(b), err
+}
+
+var sha256Re = regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)
+
+// findChecksum finds the SHA-256 of name in a "<hash>  <name>" list. A list with a single hash
+// (Deno: PowerShell's Get-FileHash output) is about that one file.
+func findChecksum(list, name string) string {
+	for _, l := range strings.Split(list, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name && sha256Re.MatchString(f[0]) {
+			return f[0]
+		}
+	}
+	if all := sha256Re.FindAllString(list, -1); len(all) == 1 {
+		return all[0]
+	}
+	return ""
+}
+
+func fileSHA256(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 var httpClient = &http.Client{
 	Timeout:   45 * time.Minute,
-	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 20 * time.Second},
+	Transport: plainTransport,
 }
 
 func httpDownload(url, dst string, progress func(done, total int64)) error {
@@ -442,11 +542,13 @@ func httpDownload(url, dst string, progress func(done, total int64)) error {
 }
 
 // LatestYtdlpVersion reads the tag name GitHub redirects "latest" to.
-func LatestYtdlpVersion() (string, error) {
-	cl := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+func LatestYtdlpVersion() (string, error) { return latestTag("yt-dlp/yt-dlp") }
+
+func latestTag(repo string) (string, error) {
+	cl := &http.Client{Timeout: 15 * time.Second, Transport: plainTransport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	resp, err := cl.Get("https://github.com/yt-dlp/yt-dlp/releases/latest")
+	resp, err := cl.Get("https://github.com/" + repo + "/releases/latest")
 	if err != nil {
 		return "", err
 	}

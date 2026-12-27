@@ -1,0 +1,128 @@
+# Checks every push and pull request: formatting, vet, tests, and that the Windows app builds.
+name: Test
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.24.7', 'stable'] # the toolchain in go.mod, and the newest one
+    env:
+      GOFLAGS: -mod=mod
+      GOPROXY: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+
+      - name: Formatting
+        run: |
+          files=$(gofmt -l *.go cmd internal)
+          if [ -n "$files" ]; then echo "Run gofmt on:"; echo "$files"; exit 1; fi
+
+      - name: Vet (Linux and Windows)
+        run: |
+          touch cmd/setup/payload.zip # made by the build; vet only needs it to exist
+          go vet ./internal/... ./cmd/devserver ./cmd/mkext ./cmd/mkpayload ./cmd/mkres
+          GOOS=windows go vet ./internal/... ./cmd/...
+
+      - name: Test
+        run: go test ./internal/... ./cmd/mkext/...
+
+      - name: Build for Windows
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /dev/null ./cmd/app
+
+  # The things only a real Windows can show: the Win32 code, and that an installed older version
+  # updates itself to this one and starts.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GOFLAGS: -mod=mod
+      GOPROXY: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.7'
+          cache: false
+
+      - name: Windows code
+        env:
+          PDM_TEST_DESKTOP: '1' # a runner's mouse, keyboard and registry may be used
+        run: go test -v ./internal/win
+
+      - name: Build the installer
+        shell: powershell
+        run: ./build.ps1
+
+      - name: Update from the last release and start
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:LOCALAPPDATA\Programs\PDM"
+          function Wait-Version($want) {
+            for ($i = 0; $i -lt 90; $i++) {
+              foreach ($port in 41730..41739) {
+                try {
+                  $r = Invoke-RestMethod "http://127.0.0.1:$port/api/ping" -TimeoutSec 1
+                  if ($r.app -eq 'pdm' -and $r.version -eq $want) { return $port }
+                } catch {}
+              }
+              Start-Sleep 2
+            }
+            Get-Process | Where-Object { $_.Name -match 'PDM|msedgewebview2' } | Format-Table Name, Id, MainWindowTitle | Out-Host
+            throw "PDM $want did not start"
+          }
+          $new = [regex]::Match((Get-Content internal\core\types.go -Raw), 'AppVersion = "([^"]+)"').Groups[1].Value
+          $tag = (gh release view --json tagName | ConvertFrom-Json).tagName
+          gh release download $tag -p PDM-Setup.exe -D old
+          Start-Process old\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
+          Wait-Version $tag.TrimStart('v') | Out-Null
+          Write-Host "$tag is running"
+          # as the app does it: start the installer, then close
+          Start-Process dist\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
+          $port = Wait-Version $new
+          Write-Host "$new is running on port $port"
+          # the interface has to load too: it asks for the live events
+          Start-Sleep 10
+          $s = Invoke-RestMethod "http://127.0.0.1:$port/api/state"
+          if ($s.version -ne $new) { throw 'wrong version in the state' }
+          if ($s.justUpdated) { throw 'the interface never loaded (it did not read the state)' }
+          if ((Get-Item "$dir\PDM.exe").VersionInfo.ProductVersion -notlike "$new*") { throw 'the old program file is still there' }
+          foreach ($t in 'yt-dlp.exe', 'aria2c.exe') { if (-not (Test-Path "$dir\tools\$t")) { throw "$t is missing" } }
+          # a real download, and its mark of the web
+          $key = Get-Content "$env:LOCALAPPDATA\PDM\ext-key"
+          $h = @{ 'X-PDM-Key' = $key }
+          $body = @{ url = 'https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip'; kind = 'file'; fileName = 'test.zip'; dir = "$env:TEMP\pdm-test" } | ConvertTo-Json
+          $d = Invoke-RestMethod "http://127.0.0.1:$port/api/add" -Method Post -Headers $h -ContentType 'application/json' -Body $body
+          for ($i = 0; $i -lt 60; $i++) {
+            $x = (Invoke-RestMethod "http://127.0.0.1:$port/api/state").downloads | Where-Object id -eq $d.id
+            if ($x.status -in 'completed', 'error') { break }
+            Start-Sleep 1
+          }
+          if ($x.status -ne 'completed') { throw "the download ended as $($x.status): $($x.error)" }
+          Start-Sleep 1
+          Get-Content $x.filePath -Stream Zone.Identifier
+          Write-Host 'Everything works'

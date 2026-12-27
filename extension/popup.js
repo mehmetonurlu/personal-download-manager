@@ -1,13 +1,14 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, (r) => res(chrome.runtime.lastError ? null : r)));
+const send = (msg) => api.runtime.sendMessage(msg).catch(() => null);
 
 function fmt(n) {
   if (!n) return '';
   const u = ['B', 'KB', 'MB', 'GB']; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return n.toFixed(i < 2 ? 0 : 1) + ' ' + u[i];
+  const d = i < 2 ? 0 : 1;
+  return n.toLocaleString(t('lang'), { minimumFractionDigits: d, maximumFractionDigits: d }) + ' ' + u[i];
 }
 
 function nameOf(url) {
@@ -25,33 +26,42 @@ function message(text, cls = '') {
 }
 
 async function sendLink(req) {
-  message('Sending…');
+  message(t('sending'));
   const r = await send({ type: 'download', ...req });
   if (r && r.ok) {
-    message(r.launched ? 'Opening PDM…' : r.quick ? 'Added to the queue ✓' : 'Sent to PDM ✓', 'ok');
+    message(r.launched ? t('opening') : (r.quick ? t('queued') : t('sent')) + ' ✓', 'ok');
     setTimeout(() => window.close(), 900);
   } else {
-    message((r && r.error) || 'Could not send.', 'err');
+    message((r && r.error) || t('sendFailed'), 'err');
+    if (r && r.needPair) refresh(); // the key may have just been refused
   }
 }
 
+// refresh shows whether PDM is there and what is still missing to work with it.
+async function refresh() {
+  // first: a key PDM no longer accepts is noticed (and forgotten) here
+  const cap = await send({ type: 'getCapture' });
+  const on = !!(cap && cap.connected);
+  $('cap').disabled = !on;
+  $('cap').checked = on && cap.on;
+  $('capRow').classList.toggle('off', !on);
+
+  const s = (await send({ type: 'status' })) || {};
+  $('pair').hidden = !s.needPair;
+  $('access').hidden = !s.needAccess;
+  $('dot').className = 'dot ' + (s.connected && !s.needPair ? 'on' : 'off');
+  $('st').textContent = t(s.needPair ? 'notPaired' : s.connected ? 'connected' : 'closed');
+}
+
 (async () => {
-  $('ver').textContent = 'v' + chrome.runtime.getManifest().version;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  $('ver').textContent = 'v' + api.runtime.getManifest().version;
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const okPage = tab && /^https?:/i.test(tab.url || '');
   $('page').disabled = !okPage;
-  if (!okPage) message('There is nothing to download on this page.');
+  if (!okPage) message(t('nothingHere'));
 
   $('page').onclick = () => sendLink({ pageUrl: tab.url, title: tab.title, tabId: tab.id });
   $('open').onclick = async () => { await send({ type: 'openApp' }); window.close(); };
-
-  // theme colours of the program
-  chrome.storage.local.get('theme').then(({ theme }) => {
-    if (theme && /^#[0-9a-f]{6}$/i.test(theme.a) && /^#[0-9a-f]{6}$/i.test(theme.b)) {
-      document.documentElement.style.setProperty('--a', theme.a);
-      document.documentElement.style.setProperty('--b', theme.b);
-    }
-  }).catch(() => {});
 
   // put the video button of this site back to the top centre
   let host = '';
@@ -59,45 +69,49 @@ async function sendLink(req) {
   const posKey = 'pos:' + host;
   $('resetPos').disabled = true;
   if (host) {
-    chrome.storage.local.get(posKey).then((v) => { $('resetPos').disabled = !v[posKey]; }).catch(() => {});
+    api.storage.local.get(posKey).then((v) => { $('resetPos').disabled = !v[posKey]; }).catch(() => {});
   }
   $('resetPos').onclick = async () => {
-    try { await chrome.storage.local.remove(posKey); } catch (_) { /* ignore */ }
+    try { await api.storage.local.remove(posKey); } catch (_) { /* ignore */ }
     $('resetPos').disabled = true;
-    message('The button is back at the top centre on this site.', 'ok');
+    message(t('posReset'), 'ok');
   };
 
-  send({ type: 'getCapture' }).then((r) => {
-    if (!r || !r.connected) return;
-    $('cap').disabled = false;
-    $('cap').checked = r.on;
-    $('capRow').classList.remove('off');
-  });
+  // Firefox: the user can take the access to websites away, and give it back here
+  $('allow').onclick = async () => {
+    try { await api.permissions.request({ origins: ['<all_urls>'] }); } catch (_) { /* ignore */ }
+    refresh();
+  };
+  // Pairing gets its own window: PDM comes to the front to ask, and this popup closes then.
+  $('connect').onclick = async () => {
+    try { await api.storage.session.set({ pairAsk: Date.now() }); } catch (_) { /* its button starts it */ }
+    await api.windows.create({ url: 'pair.html', type: 'popup', width: 400, height: 430 });
+    window.close();
+  };
+
+  refresh();
   $('cap').onchange = async () => {
     const r = await send({ type: 'setCapture', on: $('cap').checked });
-    if (r && r.connected) message(r.on ? 'Downloads will go to PDM.' : 'Downloads will stay in the browser.', 'ok');
+    if (r && r.connected) message(t(r.on ? 'captureOn' : 'captureOff'), 'ok');
+    else refresh();
   };
-
-  send({ type: 'status' }).then((s) => {
-    const on = s && s.connected;
-    $('dot').className = 'dot ' + (on ? 'on' : 'off');
-    $('st').textContent = on ? 'Connected to PDM' : 'PDM is closed — it opens when you click';
-  });
 
   if (tab) {
     const r = await send({ type: 'media', tabId: tab.id });
     const items = (r && r.items) || [];
     if (items.length) {
       const list = $('list');
-      list.innerHTML = '';
+      list.replaceChildren();
       for (const it of items) {
         const b = document.createElement('button');
         b.className = 'it';
         b.title = it.url;
-        b.innerHTML = `<span class="tag"></span><span class="nm"></span><span class="sz"></span>`;
-        b.querySelector('.tag').textContent = it.type;
-        b.querySelector('.nm').textContent = nameOf(it.url);
-        b.querySelector('.sz').textContent = fmt(it.size);
+        for (const [cls, text] of [['tag', it.type === 'Audio' ? t('audio') : it.type], ['nm', nameOf(it.url)], ['sz', fmt(it.size)]]) {
+          const e = document.createElement('span');
+          e.className = cls;
+          e.textContent = text;
+          b.append(e);
+        }
         b.onclick = () => sendLink({ pageUrl: it.url, referer: tab.url, title: tab.title, tabId: tab.id });
         list.appendChild(b);
       }

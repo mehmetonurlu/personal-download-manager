@@ -38,6 +38,8 @@ type Server struct {
 	clipMu     sync.Mutex
 	clipSeen   map[string]time.Time
 	extAutoMu  sync.Mutex // one automatic extension install at a time
+	pairMu     sync.Mutex
+	pairs      map[string]chan bool // waiting pairing questions
 
 	// JustUpdated is set when the installer restarted the app after an update; the
 	// interface shows "PDM was updated" once.
@@ -174,6 +176,12 @@ func (s *Server) Serve(l net.Listener) error {
 	api("/api/ext/download", s.hExtDownload)
 	api("/api/ext/capture", s.hExtCapture)
 	api("/api/leave-to-browser", s.hLeaveToBrowser)
+	api("/api/ext/prepare", s.hExtPrepare)
+	api("/api/ext/drag", s.hExtDrag)
+	api(pairPath, s.hExtPair)
+	api("/api/ext/pair/answer", s.hExtPairAnswer)
+	api("/api/batch", s.hBatch)
+	api("/api/checksum", s.hChecksum)
 	api("/api/activate", s.hActivate)
 	api("/api/show", s.hShow)
 	api("/api/quit", s.hQuit)
@@ -256,6 +264,10 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		// no web page may show the interface in a frame and trick the user into clicking it
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if o != "" {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+KeyHeader+", X-HZ-Key")
@@ -276,6 +288,16 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		trusted := s.uiOrigin(o) || s.keyOK(r)
+		if api && !trusted && r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.URL.Path != "/api/ping" && r.URL.Path != pairPath {
+			// e.g. <img src="http://127.0.0.1:41730/api/events">: the page cannot read the answer,
+			// but it would count as a connected interface and swallow waiting links
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if r.URL.Path == pairPath && r.Method == http.MethodPost && isExtOrigin(o) {
+			h(w, r) // an extension without a key asks for one; the user decides in PDM's window
+			return
+		}
 		if api && !trusted && (r.Method == http.MethodPost || (isExtOrigin(o) && r.URL.Path != "/api/ping" && !isMediaPath(r.URL.Path))) {
 			if isExtOrigin(o) {
 				s.noteOutdatedExtension()
@@ -285,7 +307,7 @@ func (s *Server) guard(h http.HandlerFunc) http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{"error": "The browser extension is out of date. Reload PDM (↻) on the browser's extensions page.", "outdated": true})
 			return
 		}
-		if api && r.URL.Path == "/api/ping" && isExtOrigin(o) && !trusted {
+		if api && r.URL.Path == "/api/ping" && isExtOrigin(o) && !trusted && r.URL.Query().Get("pair") == "" { // pair=1: a store copy that is not connected yet
 			s.noteOutdatedExtension()
 		}
 		h(w, r)
@@ -320,7 +342,7 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func readJSON(r *http.Request, v interface{}) error {
 	if r.Method != http.MethodPost {
-		return errors.New("POST gerekli")
+		return errors.New("POST required")
 	}
 	defer r.Body.Close()
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
@@ -341,6 +363,7 @@ func (s *Server) hState(w http.ResponseWriter, r *http.Request) {
 		"port":        s.Port,
 		"os":          runtime.GOOS,
 		"settings":    s.M.Settings(),
+		"uiLang":      Lang(s.M.Settings()),
 		"downloads":   s.M.List(),
 		"components":  s.M.Components().List(),
 		"palettes":    Palettes,
@@ -535,6 +558,18 @@ func (s *Server) hInstallExt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := SanitizeFileName(req.Browser)
+	if b := s.browser(id); b != nil && b.Store {
+		note := b.Note
+		if FirefoxAddonURL != "" {
+			if _, err := s.Platform.InstallExtension(id, ""); err != nil {
+				writeErr(w, err)
+				return
+			}
+			note = ""
+		}
+		writeJSON(w, map[string]interface{}{"extPageUrl": FirefoxAddonURL, "manual": true, "note": note, "auto": false})
+		return
+	}
 	dst := filepath.Join(s.DataDir, "eklenti", id)
 	if req.Auto {
 		if ai, ok := s.Platform.(ExtAutoInstaller); ok {
@@ -568,13 +603,20 @@ func (s *Server) hInstallExt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"path": dst, "extPageUrl": page, "auto": false})
 }
 
-func (s *Server) extPage(id string) string {
+func (s *Server) browser(id string) *BrowserInfo {
 	if s.Platform != nil {
 		for _, b := range s.Platform.Browsers() {
 			if b.ID == id {
-				return b.ExtPageURL
+				return &b
 			}
 		}
+	}
+	return nil
+}
+
+func (s *Server) extPage(id string) string {
+	if b := s.browser(id); b != nil {
+		return b.ExtPageURL
 	}
 	return "chrome://extensions"
 }
@@ -712,7 +754,7 @@ func (s *Server) handleExternal(req ExtRequest, allowQuick bool) {
 		if err == nil {
 			s.M.Broker.Publish("toast", map[string]string{"kind": "info", "msg": "Added to the queue: " + req.Title})
 			if s.Platform != nil {
-				s.Platform.Notify("Download started", req.Title)
+				s.Platform.Notify(s.M.tr("Download started"), req.Title)
 			}
 		}
 		return
@@ -766,11 +808,11 @@ func (s *Server) captureDecision(req ExtDownload) (bool, string) {
 	}
 	pu, err := url.Parse(req.URL)
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
-		return false, "desteklenmeyen adres"
+		return false, "unsupported address"
 	}
 	h := strings.ToLower(pu.Hostname())
 	if h == "127.0.0.1" || h == "localhost" {
-		return false, "yerel"
+		return false, "local address"
 	}
 	if s.M.TakeBypass(req.URL) {
 		return false, "left to the browser"
@@ -853,7 +895,7 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 
 	if s.M.Settings().QuickExtDownloads {
 		d, err := s.M.Add(AddRequest{
-			URL: req.URL, Referer: req.Referer, Kind: "file", FileName: name, Title: name,
+			URL: req.URL, OrigURL: req.OrigURL, Referer: req.Referer, Kind: "file", FileName: name, Title: name,
 			Total: size, CookieID: cookieID, UserAgent: req.UserAgent,
 		})
 		if err != nil && err != ErrDuplicate {
@@ -862,7 +904,7 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 		}
 		s.M.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "Taken over from the browser: " + d.Title})
 		if s.Platform != nil {
-			s.Platform.Notify("Download started", d.Title)
+			s.Platform.Notify(s.M.tr("Download started"), d.Title)
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 		return
@@ -874,8 +916,8 @@ func (s *Server) hExtDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	s.showExternal(map[string]interface{}{
 		"pageUrl": req.URL, "referer": req.Referer, "cookieId": cookieID, "browser": req.Browser,
-		"userAgent": req.UserAgent,
-		"file":      map[string]interface{}{"fileName": name, "size": size, "site": host, "mime": req.Mime},
+		"userAgent": req.UserAgent, "origUrl": req.OrigURL,
+		"file": map[string]interface{}{"fileName": name, "size": size, "site": host, "mime": req.Mime},
 	})
 	writeJSON(w, map[string]bool{"ok": true})
 }
