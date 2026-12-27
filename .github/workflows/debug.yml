@@ -5,37 +5,41 @@ jobs:
   d:
     runs-on: windows-latest
     timeout-minutes: 15
-    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
+    env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local, GH_TOKEN: '${{ github.token }}' }
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v5
         with: { go-version: '1.24.7', cache: false }
       - shell: powershell
         run: |
-          $base = $env:LOCALAPPDATA
-          foreach ($c in 'd055e29', '94b9725', 'fa5c375', '221794d', '16a1613') {
-            git checkout -q -f $c
-            Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
-            go build -o "dev/$c/PDM.exe" ./cmd/app
-            if ($LASTEXITCODE) { Write-Host "$c BUILD FAILED"; Remove-Item cmd/app/zz_debug.go; continue }
-            Remove-Item cmd/app/zz_debug.go
-            $env:LOCALAPPDATA = "$PWD\dev\data-$c"; New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-            foreach ($round in 1, 2) {
-              $p = Start-Process "dev/$c/PDM.exe" -PassThru
-              $ok = 0
-              for ($i = 1; $i -le 25; $i++) {
-                Start-Sleep 1
-                if (Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }) { $ok = $i; break }
-              }
-              Write-Host "RESULT $c round ${round}: interface after $ok s (0 = never)"
-              if (-not $ok) {
-                $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing).Content
-                ($g -split "`n`n" | Where-Object { $_ -match 'main\.|win\.|webview' }) -join "`n`n" | Write-Host
-              }
-              Stop-Process -Id $p.Id -Force; Start-Sleep 3
-              Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
+          Set-Content cmd/app/zz_debug.go "//go:build windows`npackage main`nimport (`"net/http`"; _ `"net/http/pprof`")`nfunc init() { go http.ListenAndServe(`"127.0.0.1:6060`", nil) }"
+          ./build.ps1 | Out-Null
+          $dir = "$env:LOCALAPPDATA\Programs\PDM"
+          function Up($what, $secs) {
+            for ($i = 1; $i -le $secs; $i++) {
               Start-Sleep 1
+              $c = Get-NetTCPConnection -RemotePort 41730 -State Established -ErrorAction SilentlyContinue | Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }
+              if ($c) { Write-Host "RESULT ${what}: interface after $i s"; return $true }
             }
-            $env:LOCALAPPDATA = $base
+            Write-Host "RESULT ${what}: never"
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'PDM|webview' } | ForEach-Object { Write-Host "$($_.CreationDate) $($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine.Substring(0, [Math]::Min(230, $_.CommandLine.Length)))" }
+            Get-NetTCPConnection -LocalPort 41730 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "tcp $($_.State) $($_.LocalPort)-$($_.RemotePort) pid $($_.OwningProcess)" }
+            try { $g = (Invoke-WebRequest 'http://127.0.0.1:6060/debug/pprof/goroutine?debug=2' -UseBasicParsing -TimeoutSec 5).Content
+              ($g -split "`n`n" | Where-Object { $_ -match 'main\.|win\.|webview|goroutine 1 ' }) -join "`n`n" | Write-Host } catch { Write-Host "no dump: $_" }
+            return $false
           }
+          gh release download v1.2.2 -p PDM-Setup.exe -D old
+          Start-Process old\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
+          Up '1.2.2 installed' 90 | Out-Null
+          Start-Process dist\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
+          for ($i = 0; $i -lt 90; $i++) { try { if ((Invoke-RestMethod http://127.0.0.1:41730/api/ping -TimeoutSec 1).version -eq '1.3.0') { break } } catch {}; Start-Sleep 1 }
+          Write-Host "1.3.0 answers after $i s"
+          Up '1.3.0 updated' 30 | Out-Null
+          Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          Start-Process "$dir\PDM.exe"
+          Up '1.3.0 started again' 25 | Out-Null
+          Get-Process PDM, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          Get-ChildItem Env: | Where-Object Name -match 'WEBVIEW|PROXY' | Out-Host
+          Rename-Item "$env:LOCALAPPDATA\PDM\webview" webview-old
+          Start-Process "$dir\PDM.exe"
+          Up '1.3.0 with a new webview folder' 25 | Out-Null
