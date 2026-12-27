@@ -63,7 +63,7 @@ func SetTorrentHandler(exe string, on bool) error {
 			return errors.New("no program path")
 		}
 		// .torrent files
-		setDefault(classes+torrentProgID, "Torrent file")
+		setDefault(classes+torrentProgID, Tr("Torrent file"))
 		setDefault(classes+torrentProgID+`\DefaultIcon`, icon)
 		if err := setDefault(classes+torrentProgID+`\shell\open\command`, open); err != nil {
 			return err
@@ -151,5 +151,5 @@ func OpenInPlayer(url string) error {
 			return cmd.Start()
 		}
 	}
-	return errors.New("No VLC, PotPlayer or MPC was found on this computer. You can install VLC (free, plays everything) from videolan.org.")
+	return errors.New(Tr("No VLC, PotPlayer or MPC was found on this computer. You can install VLC (free, plays everything) from videolan.org."))
 }

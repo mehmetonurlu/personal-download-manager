@@ -16,8 +16,6 @@ var (
 	pGetMonitorInfoW    = user32.NewProc("GetMonitorInfoW")
 )
 
-type rect struct{ Left, Top, Right, Bottom int32 }
-
 type windowPlacement struct {
 	Length         uint32
 	Flags          uint32

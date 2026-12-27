@@ -28,6 +28,9 @@ import (
 
 const iconID = 2
 
+// the smallest size of the window (96 dpi)
+const minWidth, minHeight = 940, 580
+
 func init() { runtime.LockOSThread() }
 
 type platform struct {
@@ -46,10 +49,25 @@ type platform struct {
 	started    time.Time
 	relaunched bool        // this copy was started by relaunch()
 	crashes    []time.Time // renderer crashes, for the restart decision
+	dragging   atomic.Bool // the extension's folder is being dragged
+}
+
+// lang is the language of the texts outside the web interface. It is kept here because it is
+// needed in places where the manager may be locked.
+var lang atomic.Pointer[string]
+
+func setLang(l string) { lang.Store(&l) }
+
+func tr(en string, args ...any) string {
+	l := "en"
+	if p := lang.Load(); p != nil {
+		l = *p
+	}
+	return core.Tr(l, en, args...)
 }
 
 func (p *platform) PickFolder(start string) (string, error) {
-	path, err := win.PickFolder(p.hwnd, "Select the download folder", start)
+	path, err := win.PickFolder(p.hwnd, tr("Select the download folder"), start)
 	if err == win.ErrCancelled {
 		return "", nil
 	}
@@ -67,18 +85,86 @@ func (p *platform) RevealPath(path string) error {
 
 func (p *platform) Browsers() []core.BrowserInfo { return win.Browsers() }
 
+// InstallExtension opens the page where the user installs the extension: the browser's
+// extensions page, or for Firefox its page on Mozilla's add-on site.
 func (p *platform) InstallExtension(id, dir string) (string, error) {
+	if id == "firefox" {
+		if core.FirefoxAddonURL == "" {
+			return "", nil
+		}
+		return core.FirefoxAddonURL, win.OpenURL(id, core.FirefoxAddonURL)
+	}
 	page, _ := win.OpenExtensionsPage(id)
 	return page, nil
 }
 
-var _ core.ExtAutoInstaller = (*platform)(nil)
+var (
+	_ core.ExtAutoInstaller = (*platform)(nil)
+	_ core.ExtDragger       = (*platform)(nil)
+)
 
 // AutoInstallExtension loads the unpacked extension into the browser by clicking through
 // its extensions page (see win.AutoInstallExtension).
 func (p *platform) AutoInstallExtension(id, dir string, step func(string)) error {
 	return win.AutoInstallExtension(id, dir, step)
 }
+
+// PrepareExtensionPage opens the browser's extensions page next to PDM with Developer mode on.
+func (p *platform) PrepareExtensionPage(id string, step func(string)) error {
+	return win.PrepareExtensionPage(p.hwnd, win.ScaleDPI(minWidth), win.ScaleDPI(minHeight), id, step)
+}
+
+// DragExtension lets the user drop the extension's folder on the browser. It is called from
+// the local server while the mouse button is held down over the page; the drag itself has to
+// run on the window's thread, which keeps handling messages meanwhile.
+func (p *platform) DragExtension(dir string) (bool, error) {
+	failed := errors.New(tr("The folder could not be dragged; please try again."))
+	if p.w == nil || p.quitting.Load() || !p.dragging.CompareAndSwap(false, true) {
+		return false, failed
+	}
+	type result struct {
+		dropped bool
+		err     error
+	}
+	done := make(chan result, 1)
+	var taken atomic.Bool // by the window's thread, or by giving up below
+	p.w.Dispatch(func() {
+		if !taken.CompareAndSwap(false, true) {
+			return
+		}
+		var r result
+		if !p.quitting.Load() {
+			r.dropped, r.err = win.DragFolder(p.hwnd, dir)
+		}
+		p.dragging.Store(false)
+		done <- r
+		if !win.IsWindow(p.hwnd) {
+			p.w.Terminate() // closed during the drag, whose message loop took the quit message
+			return
+		}
+		p.wake()
+	})
+	select {
+	case r := <-done:
+		return r.dropped, r.err
+	case <-time.After(2 * time.Second):
+	}
+	if taken.CompareAndSwap(false, true) {
+		p.dragging.Store(false) // the window's thread is busy or gone
+		return false, failed
+	}
+	select {
+	case r := <-done:
+		return r.dropped, r.err
+	case <-time.After(2 * time.Minute): // still held down: the drag goes on, only nobody waits for it
+		return false, nil
+	}
+}
+
+// wake makes the window's thread run what was dispatched while Windows ran a message loop of
+// its own (a drag, the tray menu, moving the window): such loops drop the thread message that
+// announces it, and it would wait for the next one.
+func (p *platform) wake() { p.w.Dispatch(func() {}) }
 
 func (p *platform) ShowWindow() {
 	if p.w == nil {
@@ -203,7 +289,7 @@ func (p *platform) onClipboard(text string) {
 	p.clipMu.Lock()
 	p.clipURL, p.clipAt = u, time.Now()
 	p.clipMu.Unlock()
-	p.tray.Balloon("Download this link?", u+"\nClick this notification to download it.")
+	p.tray.Balloon(tr("Download this link?"), tr("%s\nClick this notification to download it.", u))
 	p.m.Broker.Publish("clipboard", map[string]string{"url": u})
 }
 
@@ -234,12 +320,12 @@ var _ core.AppInstaller = (*platform)(nil)
 func (p *platform) InstallAppUpdate(setup string) error {
 	dir := filepath.Dir(p.exe)
 	if inst := win.InstalledDir(); inst == "" || !strings.EqualFold(filepath.Clean(inst), filepath.Clean(dir)) {
-		return errors.New("This copy of PDM was not installed with PDM Setup (a development build?), so it cannot update itself. Run the new PDM-Setup.exe instead.")
+		return errors.New(tr("This copy of PDM was not installed with PDM Setup (a development build?), so it cannot update itself. Run the new PDM-Setup.exe instead."))
 	}
 	cmd := exec.Command(setup, "--update", "--dir", dir)
 	cmd.Dir = filepath.Dir(setup)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("the installer could not be started: %v", err)
+		return errors.New(tr("the installer could not be started: %v", err))
 	}
 	_ = cmd.Process.Release()
 	go func() {
@@ -256,15 +342,29 @@ func (p *platform) checkUpdateFromTray() {
 	info, err := p.m.AppUpdater().Check(ctx, true)
 	switch {
 	case err != nil:
-		p.Notify("Could not check for updates", err.Error())
+		p.Notify(tr("Could not check for updates"), err.Error())
 	case !info.Available:
-		p.Notify("PDM is up to date", "You have the latest version ("+core.AppVersion+").")
+		p.Notify(tr("PDM is up to date"), tr("You have the latest version (%s).", core.AppVersion))
 	case info.State == "ready":
-		p.Notify("PDM "+info.Latest+" is ready", "Open PDM and click “Restart and update”.")
+		p.Notify(tr("PDM %s is ready", info.Latest), tr("Open PDM and click “Restart and update”."))
 	case info.HasAsset:
-		p.Notify("PDM "+info.Latest+" is available", "It is being downloaded in the background. You will be told when it is ready.")
+		p.Notify(tr("PDM %s is available", info.Latest), tr("It is being downloaded in the background. You will be told when it is ready."))
 	default:
-		p.Notify("PDM "+info.Latest+" is available", "Open PDM → Preferences → About to see it.")
+		p.Notify(tr("PDM %s is available", info.Latest), tr("Open PDM → Preferences → About to see it."))
+	}
+}
+
+// menu is the tray menu in the current language.
+func (p *platform) menu() []win.MenuItem {
+	return []win.MenuItem{
+		{Text: tr("Open PDM"), Default: true, OnClick: p.show},
+		{Text: tr("New download…"), OnClick: func() { p.show(); p.m.Broker.Publish("openAdd", nil) }},
+		{},
+		{Text: tr("Pause all"), OnClick: func() { go p.m.PauseAll() }},
+		{Text: tr("Resume all"), OnClick: func() { go p.m.ResumeAll() }},
+		{},
+		{Text: tr("Check for updates"), OnClick: func() { go p.checkUpdateFromTray() }},
+		{Text: tr("Exit"), OnClick: func() { p.Quit() }},
 	}
 }
 
@@ -287,6 +387,12 @@ func hasArg(args []string, a string) bool {
 func dataDir() string { return core.DefaultDataDir() }
 
 func main() {
+	core.SystemProxy = win.SystemProxy
+	core.MarkFromInternet = win.MarkFromInternet
+	core.SystemLang = win.SystemLang
+	win.Tr = tr
+	setLang(core.SavedLang(dataDir()))
+
 	args := os.Args[1:]
 	exe, _ := os.Executable()
 	exeDir := filepath.Dir(exe)
@@ -334,7 +440,7 @@ func main() {
 
 	l, port, err := core.Listen()
 	if err != nil {
-		win.MessageBox(0, "PDM", "The app could not start: no local port could be opened.\n\n"+err.Error(), win.MB_ICONERROR)
+		win.MessageBox(0, "PDM", tr("The app could not start: no local port could be opened.\n\n%s", err.Error()), win.MB_ICONERROR)
 		return
 	}
 	key := core.ExtKey(data)
@@ -365,7 +471,7 @@ func main() {
 		},
 	})
 	if w == nil {
-		if win.MessageBox(0, "PDM", "The interface could not be opened. Microsoft Edge WebView2 may be missing or damaged.\n\nOpen the download page?", win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
+		if win.MessageBox(0, "PDM", tr("The interface could not be opened. Microsoft Edge WebView2 may be missing or damaged.\n\nOpen the download page?"), win.MB_YESNO|win.MB_ICONWARNING) == win.IDYES {
 			_ = win.ShellOpen(win.WebView2DownloadURL)
 		}
 		m.Save(true)
@@ -373,26 +479,24 @@ func main() {
 	}
 	p.w = w
 	p.hwnd = uintptr(w.Window())
-	w.SetSize(win.ScaleDPI(940), win.ScaleDPI(580), webview2.HintMin)
+	w.SetSize(win.ScaleDPI(minWidth), win.ScaleDPI(minHeight), webview2.HintMin)
 	win.SetTitleBarTheme(p.hwnd, m.Settings().Theme != "light")
 	m.OnSettings = func(s core.Settings) {
-		w.Dispatch(func() { win.SetTitleBarTheme(p.hwnd, s.Theme != "light") })
+		setLang(core.Lang(s))
+		w.Dispatch(func() {
+			win.SetTitleBarTheme(p.hwnd, s.Theme != "light")
+			if p.tray != nil {
+				p.tray.Menu = p.menu()
+			}
+		})
 	}
 
 	// tray icon
 	p.tray = win.NewTray(iconID, "PDM")
 	p.tray.OnOpen = p.show
 	p.tray.OnBalloonClick = p.onBalloonClick
-	p.tray.Menu = []win.MenuItem{
-		{Text: "Open PDM", Default: true, OnClick: p.show},
-		{Text: "New download…", OnClick: func() { p.show(); m.Broker.Publish("openAdd", nil) }},
-		{},
-		{Text: "Pause all", OnClick: func() { go m.PauseAll() }},
-		{Text: "Resume all", OnClick: func() { go m.ResumeAll() }},
-		{},
-		{Text: "Check for updates", OnClick: func() { go p.checkUpdateFromTray() }},
-		{Text: "Exit", OnClick: func() { p.Quit() }},
-	}
+	p.tray.Menu = p.menu()
+	p.tray.OnMenuClosed = p.wake
 
 	webview2.CloseHandler = func() bool {
 		if p.quitting.Load() {
@@ -402,7 +506,7 @@ func main() {
 		if s.CloseToTray {
 			p.hide()
 			if !s.TrayHintShown {
-				p.tray.Balloon("PDM is running in the background", "Your downloads continue. Click the icon next to the clock to open it.")
+				p.tray.Balloon(tr("PDM is running in the background"), tr("Your downloads continue. Click the icon next to the clock to open it."))
 				m.SetTrayHintShown()
 			}
 			return true
@@ -414,9 +518,14 @@ func main() {
 	// the player's full-screen button: the window covers the whole monitor
 	webview2.FullScreenHandler = func(on bool) { win.SetFullscreen(p.hwnd, on) }
 	webview2.ExtraWndProc = func(hwnd, msg, wp, lp uintptr) (uintptr, bool) {
-		const wmSize, sizeMinimized = 0x0005, 1
-		if hwnd == p.hwnd && msg == wmSize {
-			p.w.SetVisible(wp != sizeMinimized) // minimised: stop rendering
+		const wmSize, sizeMinimized, wmExitMenuLoop, wmExitSizeMove = 0x0005, 1, 0x0212, 0x0232
+		if hwnd == p.hwnd {
+			switch msg {
+			case wmSize:
+				p.w.SetVisible(wp != sizeMinimized) // minimised: stop rendering
+			case wmExitSizeMove, wmExitMenuLoop:
+				p.wake()
+			}
 		}
 		return 0, false
 	}
@@ -442,33 +551,57 @@ func background(m *core.Manager, p *platform) {
 	go m.AppUpdateLoop() // new PDM versions: right after the start, then every 15 minutes
 	comps := m.Components()
 	comps.Refresh()
-	for _, id := range comps.Missing() {
-		_ = comps.Install(id)
-	}
-	if m.UpdateCheckDue() {
-		go func() {
-			latest, err := core.LatestYtdlpVersion()
-			if err != nil {
-				return
-			}
-			for _, c := range comps.List() {
-				if c.ID == "ytdlp" && c.Installed && c.Version != "" && c.Version != latest {
-					// running downloads keep their copy; new ones get the new yt-dlp
-					if m.ReplaceComponent("ytdlp") == nil {
-						m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": "yt-dlp updated: " + latest})
-					}
-				}
-			}
-		}()
-	}
+	go installMissing(comps)
+	go ytdlpUpdates(m)
 	for range time.Tick(2 * time.Second) {
 		n, sp := m.Stats()
 		tip := "PDM"
 		if n > 0 {
-			tip = fmt.Sprintf("PDM — %d downloading · %s/s", n, core.HumanBytes(int64(sp)))
+			tip = tr("PDM — %d downloading · %s/s", n, core.HumanBytes(int64(sp)))
 		}
 		p.tray.SetTip(tip)
 	}
+}
+
+// installMissing downloads the components that are not there yet. Without a connection it keeps
+// trying, less and less often: PDM can sit in the tray for weeks.
+func installMissing(comps *core.Components) {
+	for wait := time.Minute; ; wait = min(2*wait, time.Hour) {
+		for _, id := range comps.Missing() {
+			_ = comps.Install(id)
+		}
+		if len(comps.Missing()) == 0 {
+			return
+		}
+		time.Sleep(wait)
+	}
+}
+
+// ytdlpUpdates keeps yt-dlp up to date: once a day (UpdateCheckDue), however long PDM runs.
+func ytdlpUpdates(m *core.Manager) {
+	for ; ; time.Sleep(30 * time.Minute) {
+		if m.UpdateCheckDue() && !updateYtdlp(m) {
+			m.UpdateCheckFailed() // no connection: again in about an hour, not tomorrow
+		}
+	}
+}
+
+// updateYtdlp installs the newest yt-dlp if there is a newer one; false means it could not.
+func updateYtdlp(m *core.Manager) bool {
+	latest, err := core.LatestYtdlpVersion()
+	if err != nil {
+		return false
+	}
+	for _, c := range m.Components().List() {
+		if c.ID == "ytdlp" && c.Installed && c.Version != "" && c.Version != latest {
+			// running downloads keep their copy; new ones get the new yt-dlp
+			if m.ReplaceComponent("ytdlp") != nil {
+				return false
+			}
+			m.Broker.Publish("toast", map[string]string{"kind": "success", "msg": tr("yt-dlp updated: %s", latest)})
+		}
+	}
+	return true
 }
 
 // refreshExtensions updates already installed (unpacked) extension folders after an app update.
@@ -486,7 +619,7 @@ func refreshExtensions(data, key string) {
 }
 
 func uninstall(exe string, quiet bool) {
-	if !quiet && win.MessageBox(0, "Uninstall PDM", "Remove Personal Download Manager from this computer?\n\nYour downloaded files are not deleted.", win.MB_YESNO|win.MB_ICONQUESTION) != win.IDYES {
+	if !quiet && win.MessageBox(0, tr("Uninstall PDM"), tr("Remove Personal Download Manager from this computer?\n\nYour downloaded files are not deleted."), win.MB_YESNO|win.MB_ICONQUESTION) != win.IDYES {
 		return
 	}
 	if port := core.FindRunning(); port != 0 {
@@ -504,6 +637,6 @@ func uninstall(exe string, quiet bool) {
 		win.DeleteLater(dir)
 	}
 	if !quiet {
-		win.MessageBox(0, "PDM", "Personal Download Manager has been removed.\n\nYou can also remove the browser extension from your browser's extensions page.", win.MB_ICONINFO)
+		win.MessageBox(0, "PDM", tr("Personal Download Manager has been removed.\n\nYou can also remove the browser extension from your browser's extensions page."), win.MB_ICONINFO)
 	}
 }

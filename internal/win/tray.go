@@ -76,8 +76,10 @@ type Tray struct {
 	// OnBalloonClick runs when the user clicks a notification (defaults to OnOpen).
 	OnBalloonClick func()
 	Menu           []MenuItem
-	taskbarMsg     uintptr
-	added          bool
+	// OnMenuClosed runs after the menu closed, whether something was chosen or not.
+	OnMenuClosed func()
+	taskbarMsg   uintptr
+	added        bool
 }
 
 var theTray *Tray
@@ -172,7 +174,11 @@ func (t *Tray) showMenu() {
 		return
 	}
 	defer pDestroyMenu.Call(m)
-	for i, it := range t.Menu {
+	if t.OnMenuClosed != nil {
+		defer t.OnMenuClosed()
+	}
+	menu := t.Menu // it can be replaced (another language) while it is open
+	for i, it := range menu {
 		if it.Text == "" {
 			pAppendMenuW.Call(m, 0x800, 0, 0) // MF_SEPARATOR
 			continue
@@ -187,8 +193,8 @@ func (t *Tray) showMenu() {
 	pSetForegroundWindow.Call(t.hwnd)
 	cmd, _, _ := pTrackPopupMenu.Call(m, 0x0100|0x0002|0x0020, uintptr(pt.X), uintptr(pt.Y), 0, t.hwnd, 0)
 	pPostMessageW.Call(t.hwnd, 0, 0, 0)
-	if cmd > 0 && int(cmd) <= len(t.Menu) {
-		if f := t.Menu[cmd-1].OnClick; f != nil {
+	if cmd > 0 && int(cmd) <= len(menu) {
+		if f := menu[cmd-1].OnClick; f != nil {
 			f()
 		}
 	}

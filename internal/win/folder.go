@@ -22,6 +22,10 @@ var ErrCancelled = errors.New("")
 
 type comObj struct{ vtbl *[32]uintptr }
 
+// call runs method i of the object. The directive keeps variables whose address is passed
+// (converted to uintptr) on the heap, where they don't move during the call.
+//
+//go:uintptrescapes
 func (o *comObj) call(i int, args ...uintptr) uintptr {
 	a := append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)
 	r, _, _ := syscall.SyscallN(o.vtbl[i], a...)
@@ -48,7 +52,7 @@ func PickFolder(owner uintptr, title, start string) (string, error) {
 	dlg.call(10, uintptr(unsafe.Pointer(&opts))) // GetOptions
 	dlg.call(9, uintptr(opts|0x20|0x40|0x800))   // SetOptions: PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST
 	dlg.call(17, uintptr(unsafe.Pointer(u(title))))
-	dlg.call(18, uintptr(unsafe.Pointer(u("Select folder"))))
+	dlg.call(18, uintptr(unsafe.Pointer(u(Tr("Select folder")))))
 	if start != "" {
 		var item *comObj
 		hr, _, _ := pSHCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(u(start))), 0, uintptr(unsafe.Pointer(&iidIShellItem)), uintptr(unsafe.Pointer(&item)))
@@ -70,7 +74,7 @@ func PickFolder(owner uintptr, title, start string) (string, error) {
 	defer res.release()
 	var p *uint16
 	if hr := res.call(5, 0x80058000, uintptr(unsafe.Pointer(&p))); int32(hr) < 0 || p == nil { // GetDisplayName(SIGDN_FILESYSPATH)
-		return "", errors.New("could not get the folder path")
+		return "", errors.New(Tr("could not get the folder path"))
 	}
 	defer pCoTaskMemFree.Call(uintptr(unsafe.Pointer(p)))
 	return windows.UTF16PtrToString(p), nil
