@@ -30,6 +30,24 @@ public static class HzWin {
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] public static extern IntPtr SetText(IntPtr h, uint m, IntPtr w, string s);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  public static IntPtr Child(IntPtr parent, int id, string cls) {
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(parent, delegate(IntPtr h, IntPtr l) {
+      if (GetDlgCtrlID(h) != id || !IsWindowVisible(h)) return true;
+      var s = new System.Text.StringBuilder(64);
+      GetClassName(h, s, 64);
+      if (s.ToString() != cls) return true;
+      found = h;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
   // PowerShell itself does not know about display scaling: without this, positions are off
   public static void RealPixels() {
     try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) {}
@@ -208,51 +226,27 @@ if ($null -eq $dlg) { Fail 'The folder picker did not open' }
 
 function Closed { return (-not [HzWin]::IsWindow($dlg.Handle)) -or (-not [HzWin]::IsWindowVisible($dlg.Handle)) }
 
-# The box for the folder name ("1152" when picking folders, "1148" when opening files).
-function FindFolderBox {
-  foreach ($id in @('1152', '1148')) {
-    try {
-      $e = $dlg.Element.FindFirst($TS::Descendants, (Both (TypeIs ($CT::Edit)) (Prop ($AE::AutomationIdProperty) $id)))
-      if ($null -ne $e) { return $e }
-    } catch {}
-  }
-  return $null
-}
-
 Say 'STEP:Selecting the extension folder…'
-$edit = $null
+# The box for the folder name ("1152" when picking folders, "1148" when opening files) and the
+# button "1" are plain Windows controls, which UI Automation does not always recognize as a box
+# and a button: they are asked directly.
+$box = [IntPtr]::Zero
 $until = (Get-Date).AddSeconds(6)
-while (($null -eq $edit) -and ((Get-Date) -lt $until)) { # it fills in after the window shows
+while (($box -eq [IntPtr]::Zero) -and ((Get-Date) -lt $until)) { # it fills in after the window shows
   Start-Sleep -Milliseconds 300
-  $edit = FindFolderBox
+  $box = [HzWin]::Child($dlg.Handle, 1152, 'Edit')
+  if ($box -eq [IntPtr]::Zero) { $box = [HzWin]::Child($dlg.Handle, 1148, 'Edit') }
 }
-if ($null -eq $edit) { Fail 'The folder box was not found' }
+if ($box -eq [IntPtr]::Zero) { Fail 'The folder box was not found' }
 
-Add-Type -AssemblyName System.Windows.Forms
 for ($try = 0; ($try -lt 3) -and -not (Closed); $try++) {
-  try {
-    $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($dir)
-  } catch {
-    if (Closed) { break }
-    if ($try -eq 2) { Fail 'Could not type the folder' }
-    Start-Sleep -Milliseconds 500
-    continue
-  }
+  $null = [HzWin]::SetText($box, 12, [IntPtr]::Zero, $dir) # WM_SETTEXT
   Start-Sleep -Milliseconds 300
-  $ok = $null
-  try {
-    $ok = $dlg.Element.FindFirst($TS::Descendants, (Both (TypeIs ($CT::Button)) (Prop ($AE::AutomationIdProperty) '1')))
-  } catch {}
-  if (($null -ne $ok) -and ($try -eq 0)) {
-    Press $ok
+  $ok = [HzWin]::Child($dlg.Handle, 1, 'Button')
+  if (($ok -ne [IntPtr]::Zero) -and ($try -ne 1)) {
+    $null = [HzWin]::PostMessage($ok, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) # BM_CLICK
   } else {
-    # the button was missing or did nothing: Enter in the box does the same
-    try {
-      $null = [HzWin]::SetForegroundWindow($dlg.Handle)
-      $edit.SetFocus()
-      Start-Sleep -Milliseconds 150
-      [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    } catch {}
+    $null = [HzWin]::PostMessage($dlg.Handle, 0x111, [IntPtr]1, $ok) # WM_COMMAND, IDOK
   }
   # the picker closes when the folder was accepted
   $until = (Get-Date).AddSeconds(4)

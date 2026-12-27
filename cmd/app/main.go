@@ -519,8 +519,16 @@ func main() {
 	webview2.FullScreenHandler = func(on bool) { win.SetFullscreen(p.hwnd, on) }
 	webview2.ExtraWndProc = func(hwnd, msg, wp, lp uintptr) (uintptr, bool) {
 		const wmSize, sizeMinimized, wmExitMenuLoop, wmExitSizeMove = 0x0005, 1, 0x0212, 0x0232
+		const wmSysCommand, scKeyMenu = 0x0112, 0xF100
 		if hwnd == p.hwnd {
 			switch msg {
+			case wmSysCommand:
+				// Alt on its own opens a window's menu. This one has none, but Windows would wait for
+				// a choice all the same, and the page would never load. win.ShowAndFocus presses Alt
+				// to bring the window to the front. (Alt+Space, with a key in lp, still works.)
+				if wp&0xFFF0 == scKeyMenu && lp == 0 {
+					return 0, true
+				}
 			case wmSize:
 				p.w.SetVisible(wp != sizeMinimized) // minimised: stop rendering
 			case wmExitSizeMove, wmExitMenuLoop:

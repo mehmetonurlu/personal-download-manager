@@ -95,21 +95,34 @@ jobs:
             Get-Process | Where-Object { $_.Name -match 'PDM|msedgewebview2' } | Format-Table Name, Id, MainWindowTitle | Out-Host
             throw "PDM $want did not start"
           }
+          # the interface keeps a connection for live events open as long as it is loaded
+          function Wait-Interface($port, $what) {
+            $t = Get-Date
+            for ($i = 0; $i -lt 100; $i++) {
+              $c = Get-NetTCPConnection -RemotePort $port -State Established -ErrorAction SilentlyContinue |
+                Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'msedgewebview2' }
+              if ($c) { Write-Host "$what shows its interface after $([int]((Get-Date) - $t).TotalSeconds) s"; return }
+              Start-Sleep 1
+            }
+            Get-Process | Where-Object { $_.Name -match 'PDM|webview' } | Format-Table Name, Id, StartTime, MainWindowTitle | Out-Host
+            throw "the interface of $what never loaded"
+          }
           $new = [regex]::Match((Get-Content internal\core\types.go -Raw), 'AppVersion = "([^"]+)"').Groups[1].Value
           $tag = (gh release view --json tagName | ConvertFrom-Json).tagName
           gh release download $tag -p PDM-Setup.exe -D old
           Start-Process old\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
-          Wait-Version $tag.TrimStart('v') | Out-Null
+          $port = Wait-Version $tag.TrimStart('v')
           Write-Host "$tag is running"
+          Wait-Interface $port $tag
           # as the app does it: start the installer, then close
           Start-Process dist\PDM-Setup.exe -ArgumentList '--update', '--dir', $dir
           $port = Wait-Version $new
           Write-Host "$new is running on port $port"
-          # the interface has to load too: it asks for the live events
-          Start-Sleep 10
+          Wait-Interface $port $new
+          Start-Sleep 3
           $s = Invoke-RestMethod "http://127.0.0.1:$port/api/state"
           if ($s.version -ne $new) { throw 'wrong version in the state' }
-          if ($s.justUpdated) { throw 'the interface never loaded (it did not read the state)' }
+          if ($s.justUpdated) { throw 'the interface did not read the state' }
           if ((Get-Item "$dir\PDM.exe").VersionInfo.ProductVersion -notlike "$new*") { throw 'the old program file is still there' }
           foreach ($t in 'yt-dlp.exe', 'aria2c.exe') { if (-not (Test-Path "$dir\tools\$t")) { throw "$t is missing" } }
           # a real download, and its mark of the web
@@ -126,3 +139,20 @@ jobs:
           Start-Sleep 1
           Get-Content $x.filePath -Stream Zone.Identifier
           Write-Host 'Everything works'
+
+      - name: Picture of the screen
+        if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
+          $img.Save("$PWD\screen.png")
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen
+          path: screen.png
+          if-no-files-found: ignore
