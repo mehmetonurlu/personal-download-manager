@@ -5,7 +5,7 @@ jobs:
   ext:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true, false], way: [auto, prepare] } }
+    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true], way: [prepare] } }
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
@@ -40,17 +40,26 @@ jobs:
           $seen = (Invoke-RestMethod http://127.0.0.1:41730/api/browsers -Headers $h | Where-Object id -eq $b).lastSeen
           Write-Host "RESULT $b open=${{ matrix.open }} ${{ matrix.way }}: $($Matches[1]) after $i s, extension connected: $([bool]$seen)"
           Get-Process chrome, msedge, PDM -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { Write-Host "WINDOW $($_.Name): $($_.MainWindowTitle)" }
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-          $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.Condition]::TrueCondition
-          foreach ($w in $A::RootElement.FindAll($T::Children, $C)) {
-            $n = (Get-Process -Id $w.Current.ProcessId -ErrorAction SilentlyContinue).Name
-            Write-Host "TOP $n [$($w.Current.ClassName)] '$($w.Current.Name)' $($w.Current.ControlType.ProgrammaticName) $($w.Current.BoundingRectangle)"
-            if ($n -notin 'chrome', 'msedge') { continue }
-            $k = 0
-            foreach ($e in $w.FindAll($T::Descendants, $C)) {
-              $x = $e.Current; $ty = $x.ControlType.ProgrammaticName -replace 'ControlType.', ''
-              if ($ty -in 'Pane', 'Group', 'Text', 'Image') { if (-not $x.AutomationId -and $x.ClassName -ne '#32770') { continue } }
-              if ($k++ -gt 110) { break }
-              Write-Host "  $ty id='$($x.AutomationId)' class='$($x.ClassName)' name='$($x.Name)' off=$($x.IsOffscreen)"
-            }
+          Add-Type -Name M -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e); [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; } [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);'
+          function Rect($name) { $r = New-Object W.M+R; $w = Get-Process $name | Where-Object { $_.MainWindowTitle -match 'Personal|Extensions' } | Select-Object -First 1; [W.M]::GetWindowRect($w.MainWindowHandle, [ref]$r) | Out-Null; Write-Host "RECT $name $($w.MainWindowTitle) $($r.L) $($r.T) $($r.Rt) $($r.B)"; return $r }
+          function Move-To($x, $y) { [W.M]::SetCursorPos($x, $y) | Out-Null; [W.M]::mouse_event(1, 1, 0, 0, [UIntPtr]::Zero) }
+          Start-Sleep 2
+          $p = Rect 'PDM'; $w = Rect ($exe -replace '.exe', '')
+          $x = [int](($p.L + $p.Rt) / 2); $y = [int]($p.B - 150)
+          $tx = if ($w.L -gt $p.L) { $w.Rt - 120 } else { $w.L + 120 }; $ty = [int](($w.T + $w.B) / 2)
+          Move-To $x $y; Start-Sleep -Milliseconds 300
+          [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+          Set-Content body.json (@{ browser = $b } | ConvertTo-Json -Compress) -Encoding Ascii
+          Start-Process curl.exe -ArgumentList '-s', '-X', 'POST', '-H', "X-PDM-Key:$($h['X-PDM-Key'])", '-H', 'Content-Type:application/json', '-d', '@body.json', 'http://127.0.0.1:41730/api/ext/drag' -RedirectStandardOutput drag.txt -NoNewWindow
+          Start-Sleep -Milliseconds 700
+          foreach ($k in 1..25) { Move-To ([int]($x + ($tx - $x) * $k / 25)) ([int]($y + ($ty - $y) * $k / 25)); Start-Sleep -Milliseconds 60 }
+          Start-Sleep 1
+          [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep 2
+          Write-Host "DROP $(Get-Content drag.txt -Raw)"
+          for ($i = 1; $i -le 20; $i++) {
+            $l = (Invoke-WebRequest http://127.0.0.1:41730/api/browsers -Headers $h -UseBasicParsing).Content | ConvertFrom-Json
+            $seen = ($l | Where-Object { $_.id -eq $b }).lastSeen
+            if ($seen) { break }; Start-Sleep 1
           }
+          Write-Host "RESULT $b drag: extension connected: $([bool]$seen)"
