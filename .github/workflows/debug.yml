@@ -5,7 +5,7 @@ jobs:
   ext:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { browser: [chrome, edge], open: [true, false], way: [auto, prepare] } }
+    strategy: { fail-fast: false, matrix: { include: [ { browser: chrome, open: true, way: auto }, { browser: chrome, open: false, way: auto }, { browser: edge, open: true, way: auto }, { browser: edge, open: false, way: auto } ] } }
     env: { GOFLAGS: -mod=mod, GOPROXY: 'off', GOTOOLCHAIN: local }
     steps:
       - uses: actions/checkout@v4
@@ -34,3 +34,17 @@ jobs:
           $seen = (Invoke-RestMethod http://127.0.0.1:41730/api/browsers -Headers $h | Where-Object id -eq $b).lastSeen
           Write-Host "RESULT $b open=${{ matrix.open }} ${{ matrix.way }}: $($Matches[1]) after $i s, extension connected: $([bool]$seen)"
           Get-Process chrome, msedge, PDM -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object { Write-Host "WINDOW $($_.Name): $($_.MainWindowTitle)" }
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.Condition]::TrueCondition
+          foreach ($w in $A::RootElement.FindAll($T::Children, $C)) {
+            $n = (Get-Process -Id $w.Current.ProcessId -ErrorAction SilentlyContinue).Name
+            Write-Host "TOP $n [$($w.Current.ClassName)] '$($w.Current.Name)' $($w.Current.ControlType.ProgrammaticName) $($w.Current.BoundingRectangle)"
+            if ($n -notin 'chrome', 'msedge') { continue }
+            $k = 0
+            foreach ($e in $w.FindAll($T::Descendants, $C)) {
+              $x = $e.Current; $ty = $x.ControlType.ProgrammaticName -replace 'ControlType.', ''
+              if ($ty -in 'Pane', 'Group', 'Text', 'Image') { if (-not $x.AutomationId -and $x.ClassName -ne '#32770') { continue } }
+              if ($k++ -gt 110) { break }
+              Write-Host "  $ty id='$($x.AutomationId)' class='$($x.ClassName)' name='$($x.Name)' off=$($x.IsOffscreen)"
+            }
+          }
